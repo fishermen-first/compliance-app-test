@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { AppSidebar } from '@/components/app-sidebar';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { StatusBadge } from '@/components/status-badge';
-import { workspaceToday, daysUntil, displayState, formatDate, isWorkQueueItem, itemHasAnyOwnerCode, itemOwnerCodes, itemIsOverdue, type ComplianceItem } from '@/lib/compliance';
+import { workspaceToday, daysUntil, formatDate, isWorkQueueItem, itemHasAnyOwnerCode, itemOwnerCodes, type ComplianceItem } from '@/lib/compliance';
 import { getCompanyOwnerCodes, getCustomerContext, getCustomerItems, itemVessel } from '@/lib/customer-data';
 import { accessRoleLabel, isCustomerOwnerRole } from '@/lib/roles';
 
@@ -166,7 +166,6 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
     : selectedOwnerCodes.length
       ? `Owner ${selectedOwnerCodes.join(', ')}`
       : 'Owner setup needed';
-  const dueCount = items.filter((item) => !['complete', 'discontinued'].includes(item.status) && (displayState(item, today) === 'Due' || itemIsOverdue(item, today))).length;
 
   return (
     <div className="app-shell">
@@ -175,7 +174,6 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
         userRole={accessRoleLabel(membership.role)}
         userName={profile?.full_name ?? user.email}
         userEmail={user.email}
-        dueCount={dueCount}
         activePath="/calendar"
       />
       <main className="workspace list-workspace">

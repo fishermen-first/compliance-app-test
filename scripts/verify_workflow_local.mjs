@@ -123,7 +123,7 @@ for(let offset=0;offset<bulkTaskRows.length;offset+=250)ok(await users.owner.cli
 function loadTs(path,dependencies) {const m={exports:{}};new Function('require','module','exports',ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)((id)=>{if(id in dependencies)return dependencies[id];throw Error('Unexpected module '+id);},m,m.exports);return m.exports;}
 const compliance=loadTs('lib/compliance.ts',{});
 const fetchAll=loadTs('lib/fetch-all-rows.ts',{});
-const customer=loadTs('lib/customer-data.ts',{'@/lib/fetch-all-rows':fetchAll,'@/lib/supabase/server':{createClient:()=>users.mapped.client},'next/navigation':{redirect:()=>{throw Error('Unexpected redirect');}}});
+const customer=loadTs('lib/customer-data.ts',{'react':{cache:(fn)=>fn},'@/lib/fetch-all-rows':fetchAll,'@/lib/supabase/server':{createClient:()=>users.mapped.client},'next/navigation':{redirect:()=>{throw Error('Unexpected redirect');}}});
 const loader=loadTs('lib/workspace-work.ts',{'@/lib/fetch-all-rows':fetchAll,'@/lib/customer-data':customer,'@/lib/compliance':compliance,'@/lib/supabase/server':{createClient:()=>users.mapped.client}});
 const loaded=await loader.getWorkspaceWork({companyId:company.id,userId:users.mapped.id,role:'office_user'});
 assert.ok(loaded.complianceItems.length>1105);assert.ok(loaded.complianceItems.some(r=>r.item_name==='Bulk review 1104'));

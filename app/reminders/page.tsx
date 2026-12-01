@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { queueTodaysReminders, sendQueuedReminders } from '@/app/actions/reminders';
-import { AppSidebar } from '@/components/app-sidebar';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { accessRoleLabel } from '@/lib/roles';
 import { createClient } from '@/lib/supabase/server';
 

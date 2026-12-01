@@ -10,6 +10,7 @@
     "verify:reminders": "node --test scripts/verify_reminder_external_contract.mjs",
     "verify:settings-access": "node scripts/verify_customer_settings_access.mjs",
     "verify:workflow": "node --test scripts/verify_compliance_workflow.mjs",
+    "verify:attention": "node --test scripts/verify_attention.mjs",
     "verify:workflow-local": "node scripts/verify_workflow_local.mjs"
   },
   "dependencies": {

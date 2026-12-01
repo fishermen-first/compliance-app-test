@@ -1,4 +1,5 @@
 import { fetchAllRows } from '@/lib/fetch-all-rows';
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { type ComplianceItem } from '@/lib/compliance';
 import { createClient } from '@/lib/supabase/server';
@@ -106,7 +107,7 @@ export async function getCustomerContext(options: { allowAppAdmin?: boolean; req
   };
 }
 
-export async function getCustomerItems(companyId: string, options: { includeArchived?: boolean } = {}) {
+const getCachedCustomerItems = cache(async (companyId: string, includeArchived: boolean) => {
   const supabase = createClient();
   const rawItems = await fetchAllRows((from, to) => {
     let query = supabase.from('compliance_items')
@@ -115,13 +116,17 @@ export async function getCustomerItems(companyId: string, options: { includeArch
       .order('start_working_on', { ascending: true, nullsFirst: false })
       .order('expiration_date', { ascending: true, nullsFirst: false })
       .order('id', { ascending: true });
-    if (!options.includeArchived) query = query.is('archived_at', null);
+    if (!includeArchived) query = query.is('archived_at', null);
     return query.range(from, to);
   });
   return (rawItems ?? []).map(mapComplianceItem);
+});
+
+export function getCustomerItems(companyId: string, options: { includeArchived?: boolean } = {}) {
+  return getCachedCustomerItems(companyId, Boolean(options.includeArchived));
 }
 
-export async function getCompanyOwnerCodes(companyId: string) {
+export const getCompanyOwnerCodes = cache(async (companyId: string) => {
   const supabase = createClient();
   const { data, error } = await supabase.rpc('get_queue_owner_codes', { target_company_id: companyId });
 
@@ -130,4 +135,4 @@ export async function getCompanyOwnerCodes(companyId: string) {
   }
 
   return (data ?? []) as unknown as CompanyOwnerCode[];
-}
+});

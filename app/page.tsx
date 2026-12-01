@@ -1,9 +1,8 @@
 import { redirect } from 'next/navigation';
-import { AppSidebar } from '@/components/app-sidebar';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { CombinedDashboard } from '@/components/combined-dashboard';
 import { NoAccessScreen } from '@/components/no-access-screen';
 import { WorkspaceBlockedScreen } from '@/components/workspace-blocked-screen';
-import { isWorkQueueItem, workspaceToday } from '@/lib/compliance';
 import { getWorkspaceWork } from '@/lib/workspace-work';
 import { accessRoleLabel } from '@/lib/roles';
 import { createClient } from '@/lib/supabase/server';
@@ -54,8 +53,6 @@ export default async function Home({ searchParams }: HomeProps) {
     companyId: membership.company_id, userId: userData.user.id, role: membership.role,
     requestedOwner: searchParams?.owner, fullName: profile?.full_name, email: profile?.email ?? userData.user.email
   });
-  const today = workspaceToday(company?.timezone || 'America/Los_Angeles');
-  const attentionCount = tasks.filter((task) => task.status === 'open').length + complianceItems.filter((item) => isWorkQueueItem(item, today)).length;
   const currentUserName = profile?.full_name ?? userData.user.email ?? 'User';
 
   return (
@@ -65,8 +62,6 @@ export default async function Home({ searchParams }: HomeProps) {
         userRole={accessRoleLabel(membership.role)}
         userName={currentUserName}
         userEmail={userData.user.email}
-        dueCount={attentionCount}
-        dueLabel="things needing attention"
       />
       <CombinedDashboard
         manageableItemIds={manageableItemIds}

@@ -144,6 +144,27 @@ export function displayStateParam(item: Pick<ComplianceItem, 'status' | 'start_w
   return displayStateParams[displayState(item, today)];
 }
 
+export const complianceStatusFilterOptions = [
+  { value: 'awaiting_schedule', label: 'Awaiting schedule' },
+  { value: 'due', label: 'Due' },
+  { value: 'overdue', label: 'Overdue' },
+  { value: 'not_due_yet', label: 'Not due yet' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'submitted', label: 'Submitted' },
+  { value: 'complete', label: 'Complete' },
+  { value: 'did_not_renew', label: 'Did not renew' }
+];
+
+export function normalizeComplianceStatus(value?: string) {
+  return complianceStatusFilterOptions.some((option) => option.value === value) ? value! : '';
+}
+
+export function matchesComplianceStatus(item: ComplianceItem, status: string | undefined, today: string) {
+  if (!status) return true;
+  if (status === 'overdue') return itemIsOverdue(item, today);
+  return status === item.status || status === displayStateParam(item, today);
+}
+
 export function statusChipClassName(state: DisplayState) {
   return statusChipClasses[state];
 }

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, UploadCloud } from 'lucide-react';
 import { applyComplianceWorkbookImport, importComplianceWorkbook } from '@/app/actions/imports';
-import { AppSidebar } from '@/components/app-sidebar';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { accessRoleLabel } from '@/lib/roles';

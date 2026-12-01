@@ -8,8 +8,8 @@ import {
   snoozeWorkspaceTaskReminder,
   updateWorkspaceTask
 } from '@/app/actions/tasks';
-import { AppSidebar } from '@/components/app-sidebar';
-import { workspaceToday, displayState, itemIsOverdue } from '@/lib/compliance';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
+import { workspaceToday } from '@/lib/compliance';
 import { getCustomerContext, getCustomerItems } from '@/lib/customer-data';
 import { accessRoleLabel } from '@/lib/roles';
 import { formatTaskReminder, reminderInputValue, taskReminderIsDue } from '@/lib/task-reminders';
@@ -169,7 +169,6 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
   const membersById = new Map(members.map((member) => [member.user_id, member]));
   const openCount = tasks.filter((task) => task.status === 'open' && !task.archived_at).length;
   const overdueCount = tasks.filter((task) => task.status === 'open' && task.due_date && task.due_date < today && !task.archived_at).length;
-  const dueCount = complianceItems.filter((item) => !['complete', 'discontinued'].includes(item.status) && (displayState(item, today) === 'Due' || itemIsOverdue(item, today))).length;
   const timeZone = company?.timezone || 'America/Los_Angeles';
   const complianceRecords = complianceItems
     .filter((item) => !['complete', 'discontinued'].includes(item.status))
@@ -183,7 +182,6 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
         userRole={accessRoleLabel(membership.role)}
         userName={profile?.full_name ?? user.email}
         userEmail={user.email}
-        dueCount={dueCount}
         activePath="/tasks"
       />
       <main className="workspace tasks-workspace">

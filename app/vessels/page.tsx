@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { AppSidebar } from '@/components/app-sidebar';
-import { workspaceToday, displayState, formatDate, isWorkQueueItem, itemIsOverdue, type ComplianceItem } from '@/lib/compliance';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
+import { workspaceToday, formatDate, isWorkQueueItem, type ComplianceItem } from '@/lib/compliance';
 import { getCustomerContext, getCustomerItems } from '@/lib/customer-data';
 import { accessRoleLabel } from '@/lib/roles';
 
@@ -27,7 +27,6 @@ export default async function VesselsPage() {
   const vesselRows: VesselRow[] = vessels ?? [];
   const companyWideItems = items.filter((item) => !item.vessel_id);
   const totalOpen = items.filter((item) => !['complete', 'discontinued'].includes(item.status)).length;
-  const dueCount = items.filter((item) => !['complete', 'discontinued'].includes(item.status) && (displayState(item, today) === 'Due' || itemIsOverdue(item, today))).length;
 
   return (
     <div className="app-shell">
@@ -36,7 +35,6 @@ export default async function VesselsPage() {
         userRole={accessRoleLabel(membership.role)}
         userName={profile?.full_name ?? user.email}
         userEmail={user.email}
-        dueCount={dueCount}
         activePath="/vessels"
       />
       <main className="workspace list-workspace">

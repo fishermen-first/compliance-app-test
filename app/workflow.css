@@ -35,6 +35,36 @@
 @media (max-width: 760px) { .workflow-date-grid { grid-template-columns: 1fr; gap: 0; } .workflow-row-actions { width: 100%; } .workflow-dialog { padding: 16px; } .item-queue-controls button { min-height: 40px; } }
 
 .workflow-dashboard-links { padding: 0 18px; }
+
+/* Keep the records table scrollable without widening the page or filter menus. */
+.list-workspace, .combined-dashboard { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.list-workspace > *, .list-workspace .list-header > *, .list-workspace .header-action-row,
+.list-workspace .redesign-table-wrap { min-width: 0; max-width: 100%; }
+.list-workspace .list-header p { white-space: normal; overflow-wrap: anywhere; }
+.list-workspace .filter-chip-menu summary svg { flex: 0 0 auto; }
+.attention-breakdown, .work-filter-help { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.cdash-header .attention-breakdown { margin-top: 6px; font-size: 13px; }
+.attention-explanation { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.attention-explanation summary { cursor: pointer; color: var(--ink); font-weight: 650; }
+.attention-explanation p { margin: 8px 0; max-width: 850px; }
+.work-search .work-status-filter { flex: 0 1 250px; }
+.work-search select { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); font: inherit; }
+.work-filter-help { margin: -8px 0 0; }
+
+@media (max-width: 760px) {
+  .list-workspace .list-header { grid-template-columns: minmax(0, 1fr); }
+  .list-workspace .header-action-row { justify-content: flex-start; }
+  .list-workspace .search-form { width: 100%; min-width: 0; }
+  .list-workspace .search-form input { width: 100%; min-width: 0; flex: 1; }
+  .list-workspace .search-form button { flex: 0 0 auto; }
+  .list-workspace .queue-filter-panel { position: relative; }
+  .list-workspace .filter-chip-menu, .list-workspace .column-menu { position: static; }
+  .list-workspace .filter-pop, .list-workspace .colpop { left: 0; right: 0; width: auto; min-width: 0; max-width: 100%; max-height: min(320px, 50dvh); }
+  .list-workspace .filter-pop a { white-space: normal; overflow-wrap: anywhere; }
+  .list-workspace .tbl-foot { flex-wrap: wrap; }
+  .work-search > label, .work-search .work-status-filter { flex: 1 1 100%; min-width: 0; }
+}
+
 @media (max-width: 700px) {
   .cdash-work-row > .workflow-row-actions { grid-column: 2; grid-row: 2; width: 100%; }
   .cdash-work-row > .workflow-row-actions + .cdash-row-link { grid-column: 3; grid-row: 1; }

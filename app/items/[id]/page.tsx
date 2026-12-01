@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { AppSidebar } from '@/components/app-sidebar';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { ComplianceItemDetail } from '@/components/compliance-item-detail';
 import { itemHasAnyOwnerCode, workspaceToday } from '@/lib/compliance';
 import { getCompanyOwnerCodes, getCustomerContext, mapComplianceItem } from '@/lib/customer-data';

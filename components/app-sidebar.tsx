@@ -48,8 +48,7 @@ export function AppSidebar({
   userRole,
   userName,
   userEmail,
-  dueCount,
-  dueLabel = 'compliance items due',
+  personalAttentionCount,
   isAppAdmin = false,
   activePath = '/'
 }: {
@@ -57,8 +56,7 @@ export function AppSidebar({
   userRole?: string;
   userName?: string | null;
   userEmail?: string | null;
-  dueCount?: number;
-  dueLabel?: string;
+  personalAttentionCount?: number;
   isAppAdmin?: boolean;
   activePath?: string;
 }) {
@@ -83,13 +81,13 @@ export function AppSidebar({
               const Icon = item.icon;
               const isDashboard = item.href === '/';
               return (
-                <Link className={activePath === item.href ? 'active' : ''} href={item.href} key={item.label}>
+                <Link className={activePath === item.href ? 'active' : ''} href={isDashboard ? '/?owner=mine' : item.href} key={item.label}>
                   <Icon aria-hidden="true" />
                   <span className="side-nav-copy">
                     <strong>{item.label}</strong>
-                    <small>{item.description}</small>
+                    <small>{isDashboard ? 'Your work needing attention' : item.description}</small>
                   </span>
-                  {isDashboard && typeof dueCount === 'number' ? <b aria-label={`${dueCount} ${dueLabel}`} title={`${dueCount} ${dueLabel}`}>{dueCount}</b> : null}
+                  {isDashboard && typeof personalAttentionCount === 'number' ? <b aria-label={`${personalAttentionCount} items needing your attention`} title={`${personalAttentionCount} items needing your attention`}>{personalAttentionCount}</b> : null}
                 </Link>
               );
             })}

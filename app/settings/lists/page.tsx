@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { AppSidebar } from '@/components/app-sidebar';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { NoAccessScreen } from '@/components/no-access-screen';
 import { ReferenceListsPanel } from '@/components/reference-lists/reference-lists-panel';
 import { WorkspaceBlockedScreen } from '@/components/workspace-blocked-screen';

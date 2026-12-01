@@ -2,9 +2,12 @@ import Link from 'next/link';
 import { ItemQueueControls } from '@/components/item-queue-controls';
 import { AlertTriangle, Bell, CalendarDays, Check, ChevronRight, Circle, ClipboardCheck, Clock3, Link2, ListTodo, ShieldAlert, UserRound } from 'lucide-react';
 import { createWorkspaceTask, dismissWorkspaceTaskReminder, setWorkspaceTaskCompletion, snoozeWorkspaceTaskReminder } from '@/app/actions/tasks';
-import { daysUntil, displayState, isWorkQueueItem, itemIsOverdue, itemIsSnoozed, matchesSearch, workspaceToday, shortDate, type ComplianceItem } from '@/lib/compliance';
+import { daysUntil, displayState, itemIsOverdue, itemIsSnoozed, matchesSearch, workspaceToday, shortDate, type ComplianceItem } from '@/lib/compliance';
 import { itemVessel } from '@/lib/customer-data';
 import { formatTaskReminder, taskReminderIsDue } from '@/lib/task-reminders';
+import { summarizeAttention } from '@/lib/attention';
+import { complianceStatusFilterOptions, normalizeComplianceStatus } from '@/lib/compliance';
+import { matchesWorkView, workFilterHref, type WorkFilters } from '@/lib/work-filters';
 
 export type DashboardTask = {
   id: string;
@@ -66,6 +69,7 @@ export function CombinedDashboard({
   fullQueue = false,
   queueView = 'active',
   query = '',
+  statusFilter = '',
   page = 1
 }: {
   greeting: string;
@@ -82,27 +86,22 @@ export function CombinedDashboard({
   fullQueue?: boolean;
   queueView?: string;
   query?: string;
+  statusFilter?: string;
   page?: number;
 }) {
   const today = workspaceToday(timeZone);
+  const status = normalizeComplianceStatus(statusFilter);
   const canManage = new Set(manageableItemIds);
-  function workHref(updates: { view?: string; owner?: string; page?: string; q?: string } = {}) {
-    const params = new URLSearchParams({ owner: updates.owner ?? (showEveryone ? 'all' : 'mine') });
-    if ((updates.view ?? queueView) !== 'active') params.set('view', updates.view ?? queueView);
-    if (updates.q ?? query) params.set('q', updates.q ?? query);
-    if (updates.page) params.set('page', updates.page);
-    return `/work?${params}`;
+  function workHref(updates: Partial<WorkFilters> & { page?: string } = {}) {
+    return workFilterHref({ owner: showEveryone ? 'all' : 'mine', view: queueView, q: query, status }, updates);
   }
-  const openTasks = tasks.filter((task) => task.status === 'open' && !task.archived_at);
+  const { openTasks, complianceWork, overdueCompliance, dueSoonCompliance, total, deferredCardCount, additionalWorkCount } = summarizeAttention(complianceItems, tasks, today);
   const overdueTasks = openTasks.filter((task) => (daysUntil(task.due_date, today) ?? 0) < 0);
-  const overdueCompliance = complianceItems.filter((item) => itemIsOverdue(item, today));
   const dueReminders = openTasks.filter((task) => task.assigned_to === currentUserId && taskReminderIsDue(task));
-  const dueSoonCompliance = complianceItems.filter((item) => !itemIsOverdue(item, today) && displayState(item, today) === 'Due');
-  const complianceWork = complianceItems.filter((item) => isWorkQueueItem(item, today));
   const membersById = new Map(members.map((member) => [member.user_id, member]));
   const attentionItems = [
-    ...(queueView === 'active' ? openTasks : []).filter((task) => matchesSearch(query, [task.title, task.details])).map((task) => ({ kind: 'task' as const, task })),
-    ...complianceItems.filter((item) => queueView === 'archived' ? Boolean(item.archived_at) : queueView === 'snoozed' ? itemIsSnoozed(item, today) : queueView === 'awaiting' ? !item.archived_at && item.awaiting_schedule : isWorkQueueItem(item, today)).filter((item) => matchesSearch(query, [item.item_name, itemVessel(item), item.item_number])).map((item) => ({ kind: 'compliance' as const, item }))
+    ...(queueView === 'active' && !status ? openTasks : []).filter((task) => matchesSearch(query, [task.title, task.details])).map((task) => ({ kind: 'task' as const, task })),
+    ...complianceItems.filter((item) => matchesWorkView(item, queueView, status, today)).filter((item) => matchesSearch(query, [item.item_name, itemVessel(item), item.item_number])).map((item) => ({ kind: 'compliance' as const, item }))
   ].sort((a, b) => attentionRank(a, today) - attentionRank(b, today)
     || (a.kind === 'task' ? a.task.due_date ?? '9999-12-31' : a.item.expiration_date ?? '9999-12-31').localeCompare(b.kind === 'task' ? b.task.due_date ?? '9999-12-31' : b.item.expiration_date ?? '9999-12-31'));
   const pageSize = 20;
@@ -126,9 +125,11 @@ export function CombinedDashboard({
     <main className="workspace combined-dashboard">
       <header className="cdash-header">
         <div>
-          <p className="eyebrow">{fullQueue ? 'Your work' : 'My dashboard'}</p>
+          <p className="eyebrow">{fullQueue ? showEveryone ? 'Team work' : 'Your work' : showEveryone ? 'Team dashboard' : 'My dashboard'}</p>
           <h1>{fullQueue ? 'All work' : `${greeting}, ${currentUserName.split(' ')[0]}`}</h1>
-          <p><strong>{openTasks.length + complianceWork.length}</strong> things need your attention</p>
+          <p><strong>{total}</strong> items need {showEveryone ? 'the team’s' : 'your'} attention</p>
+          <p className="attention-breakdown">{complianceWork.length} compliance record{complianceWork.length === 1 ? '' : 's'} + {openTasks.length} open task{openTasks.length === 1 ? '' : 's'}. Snoozed work excluded.</p>
+          {showEveryone ? <p className="attention-breakdown">The sidebar badge always shows your personal work.</p> : null}
         </div>
         {canViewEveryone ? (
           <nav className="cdash-scope" aria-label="Dashboard scope">
@@ -145,6 +146,12 @@ export function CombinedDashboard({
         <article><span className="danger"><AlertTriangle aria-hidden="true" /></span><div><small>Overdue tasks</small><strong>{overdueTasks.length}</strong><p>Past due date</p></div></article>
       </section> : null}
 
+      {!fullQueue ? <details className="attention-explanation">
+        <summary>How these counts relate</summary>
+        <p>The cards show compliance deadlines and tasks. Your attention queue also includes active In progress and Submitted records. Snoozed records stay in the deadline cards but leave the queue until their return date. Records awaiting a schedule are also excluded from the queue.</p>
+        <p>{overdueCompliance.length + dueSoonCompliance.length} records in the compliance cards − {deferredCardCount} snoozed or awaiting schedule + {additionalWorkCount} other active records = {complianceWork.length} compliance records needing attention. Add {openTasks.length} open task{openTasks.length === 1 ? '' : 's'} for {total} total. Overdue tasks are already included in open tasks.</p>
+      </details> : null}
+
       {dueReminders.length > 0 && !fullQueue ? (
         <section className="cdash-card cdash-reminders" aria-labelledby="dashboard-task-reminders">
           <div className="cdash-card-head"><div><h2 id="dashboard-task-reminders"><Bell aria-hidden="true" /> Task reminders</h2><p>{dueReminders.length} reminder{dueReminders.length === 1 ? '' : 's'} need your attention</p></div><Link href="/tasks">View tasks <ChevronRight aria-hidden="true" /></Link></div>
@@ -155,7 +162,18 @@ export function CombinedDashboard({
       ) : null}
 
       {fullQueue ? <>
-        <form className="work-search" action="/work"><input name="owner" type="hidden" value={showEveryone ? 'all' : 'mine'} /><input type="hidden" name="view" value={queueView} /><label>Search work<input name="q" defaultValue={query} placeholder="All words, any order" /></label><button type="submit">Search</button>{query ? <Link href={workHref({ q: '' })}>Clear search</Link> : null}</form>
+        <form className="work-search" action="/work">
+          <input name="owner" type="hidden" value={showEveryone ? 'all' : 'mine'} />
+          <input type="hidden" name="view" value={queueView} />
+          <label>Search work<input key={query} name="q" defaultValue={query} placeholder="All words, any order" /></label>
+          <label className="work-status-filter">Compliance status<select key={status} name="status" defaultValue={status}>
+            <option value="">All statuses (including tasks)</option>
+            {complianceStatusFilterOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
+          </select></label>
+          <button type="submit">Apply filters</button>
+          {query || status ? <Link href={workHref({ q: '', status: '' })}>Clear filters</Link> : null}
+        </form>
+        <p className="work-filter-help">Status filters apply to compliance records in the selected view. Choose All statuses to include tasks in Active work.</p>
         <nav className="work-scope" aria-label="Queue view">{[['active', 'Active work'], ['snoozed', 'Snoozed'], ['awaiting', 'Awaiting schedule'], ['archived', 'Archived']].map(([value, label]) => <Link className={queueView === value ? 'active' : ''} key={value} href={workHref({ view: value })}>{label}</Link>)}</nav>
       </> : null}
       <section className="cdash-card cdash-attention" aria-labelledby="needs-attention">

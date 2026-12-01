@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { Download } from 'lucide-react';
-import { AppSidebar } from '@/components/app-sidebar';
-import { workspaceToday, displayState, formatDate, itemIsOverdue } from '@/lib/compliance';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
+import { formatDate } from '@/lib/compliance';
 import { getCompanyOwnerCodes, getCustomerContext, getCustomerItems, itemVessel } from '@/lib/customer-data';
 import { accessRoleLabel } from '@/lib/roles';
 
@@ -60,7 +60,6 @@ function SortHeader({ label, sortKey, searchParams, sort, dir }: { label: string
 
 export default async function CompletedPage({ searchParams }: CompletedPageProps) {
   const { membership, company, profile, user, supabase } = await getCustomerContext();
-  const today = workspaceToday(company?.timezone || 'America/Los_Angeles');
   const [items, ownerCodes] = await Promise.all([getCustomerItems(membership.company_id, { includeArchived: true }), getCompanyOwnerCodes(membership.company_id)]);
   const ownerNames = new Map(ownerCodes.map((owner) => [owner.code, owner.display_name ?? owner.code]));
   const assignedTo = (item: (typeof items)[number]) => item.owner_current ? ownerNames.get(item.owner_current) ?? item.owner_current : 'Unassigned';
@@ -122,7 +121,6 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
     ].map(csvEscape).join(','))
   ].join('\n');
   const csvHref = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
-  const dueCount = items.filter((item) => !['complete', 'discontinued'].includes(item.status) && (displayState(item, today) === 'Due' || itemIsOverdue(item, today))).length;
   const userName = profile?.full_name ?? user.email ?? 'User';
 
   return (
@@ -132,7 +130,6 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
         userRole={accessRoleLabel(membership.role)}
         userName={userName}
         userEmail={user.email}
-        dueCount={dueCount}
         activePath="/completed"
       />
       <main className="workspace list-workspace">

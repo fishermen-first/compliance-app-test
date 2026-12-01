@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { AppSidebar } from '@/components/app-sidebar';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { AccessDrawer } from '@/components/access-drawer';
 import { NoAccessScreen } from '@/components/no-access-screen';
 import { OwnerDrawer } from '@/components/owner-drawer';

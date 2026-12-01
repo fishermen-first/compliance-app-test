@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { type ReactNode } from 'react';
-import { Columns3, Plus } from 'lucide-react';
+import { ChevronDown, Columns3, Plus } from 'lucide-react';
 import { ItemQueueControls } from '@/components/item-queue-controls';
-import { AppSidebar } from '@/components/app-sidebar';
+import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { StatusBadge } from '@/components/status-badge';
-import { type ComplianceItem, displayState, displayStateParam, formatDate, itemIsOverdue, itemIsSnoozed, matchesSearch, workspaceToday, itemHasAnyOwnerCode } from '@/lib/compliance';
+import { type ComplianceItem, displayState, complianceStatusFilterOptions as statusFilterOptions, matchesComplianceStatus, formatDate, itemIsOverdue, itemIsSnoozed, matchesSearch, workspaceToday, itemHasAnyOwnerCode } from '@/lib/compliance';
 import { getCompanyOwnerCodes, getCustomerContext, getCustomerItems, itemVessel } from '@/lib/customer-data';
 import { accessRoleLabel, canCreateComplianceItems } from '@/lib/roles';
 
@@ -43,16 +43,6 @@ const columns: Array<{ key: ColumnKey; label: string }> = [
 
 const defaultColumns: ColumnKey[] = ['item', 'vessel', 'owner', 'agency', 'frequency', 'start', 'expiration', 'status', 'note'];
 const sortKeys = new Set<SortKey>(['item', 'vessel', 'owner', 'agency', 'frequency', 'start', 'expiration', 'status']);
-const statusFilterOptions = [
-  { value: 'awaiting_schedule', label: 'Awaiting schedule' },
-  { value: 'due', label: 'Due' },
-  { value: 'overdue', label: 'Overdue' },
-  { value: 'not_due_yet', label: 'Not due yet' },
-  { value: 'in_progress', label: 'In progress' },
-  { value: 'submitted', label: 'Submitted' },
-  { value: 'complete', label: 'Complete' },
-  { value: 'did_not_renew', label: 'Did not renew' }
-];
 
 function selectedColumns(value?: string) {
   const requested = (value ?? '')
@@ -157,7 +147,7 @@ function ColumnChooser({ searchParams, visibleColumns }: { searchParams: ItemsPa
 function FilterMenu({ label, selectedLabel, children }: { label: string; selectedLabel: string; children: ReactNode }) {
   return (
     <details className="filter-chip-menu">
-      <summary>{label}: {selectedLabel}</summary>
+      <summary>{label}: {selectedLabel}<ChevronDown aria-hidden="true" size={16} /></summary>
       <div className="filter-pop">{children}</div>
     </details>
   );
@@ -210,8 +200,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
     if (q) {
       if (!matchesSearch(q, [item.item_name, itemVessel(item), item.item_number])) return false;
     }
-    if (searchParams?.status === 'overdue' && !itemIsOverdue(item, today)) return false;
-    if (searchParams?.status && searchParams.status !== 'overdue' && searchParams.status !== item.status && searchParams.status !== displayStateParam(item, today)) return false;
+    if (!matchesComplianceStatus(item, searchParams?.status, today)) return false;
     if (searchParams?.owner && !itemHasAnyOwnerCode(item, [searchParams.owner])) return false;
     if (searchParams?.vessel && itemVessel(item) !== searchParams.vessel) return false;
     return true;
@@ -223,7 +212,6 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
   const pagedItems = filteredItems.slice(startIndex, startIndex + pageSize);
   const showingStart = filteredItems.length === 0 ? 0 : startIndex + 1;
   const showingEnd = Math.min(startIndex + pageSize, filteredItems.length);
-  const dueCount = allItems.filter((item) => !item.archived_at && !['complete', 'discontinued'].includes(item.status) && (displayState(item, today) === 'Due' || itemIsOverdue(item, today))).length;
   const userName = profile?.full_name ?? user.email ?? 'User';
   const statusLabel = statusFilterOptions.find((option) => option.value === searchParams?.status)?.label ?? 'All';
   const vesselLabel = searchParams?.vessel ?? 'All';
@@ -236,7 +224,6 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
         userRole={accessRoleLabel(membership.role)}
         userName={userName}
         userEmail={user.email}
-        dueCount={dueCount}
         activePath="/items"
       />
       <main className="workspace list-workspace">
