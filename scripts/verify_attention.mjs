@@ -193,18 +193,20 @@ test('record origins retain filters and anchors only on allowed workspace routes
   assert.match(link, /from=%2Fwork%3Fpage%3D2%23record-123/);
 });
 
-async function renderRecords(rows, searchParams, role = 'owner') {
+async function renderRecords(rows, searchParams, role = 'owner', page = 'items') {
+  const schedule = page === 'calendar';
   const Page = loader({
-    'next/navigation': { usePathname: () => '/items', useSearchParams: () => new URLSearchParams(searchParams) },
+    '@/lib/compliance': schedule ? { ...compliance, workspaceToday: () => today } : compliance,
+    'next/navigation': { usePathname: () => '/' + page, useSearchParams: () => new URLSearchParams(searchParams) },
     'next/link': ({ href, children }) => React.createElement('a', { href }, children),
     '@/components/customer-sidebar': { CustomerSidebar: () => null },
     '@/components/item-queue-controls': { ItemQueueControls: () => null },
     '@/lib/customer-data': {
       getCustomerContext: () => ({ membership: { role, company_id: 'company' }, user: {} }),
-      getCustomerItems: () => rows, itemVessel: () => 'Office',
+      getCustomerItems: (_, options) => options?.includeArchived ? rows : rows.filter(row => !row.archived_at), itemVessel: () => 'Office',
       getCompanyOwnerCodes: () => [{ code: 'ES', is_assigned_to_current_user: true }]
     }
-  })('@/app/items/page').default;
+  })(`@/app/${page}/page`).default;
   return renderToStaticMarkup(await Page({ searchParams }));
 }
 
@@ -310,4 +312,32 @@ test('task saves reject zero affected rows before reporting success or refreshin
   visible = true;
   await actions.updateWorkspaceTask(data);
   assert.ok(refreshed.includes('/tasks'));
+});
+
+test('schedule counts queue records once and separates deferred work from future starts', async () => {
+  const rows = [
+    item('Returned', { snoozed_until: today }),
+    item('Deferred', { expiration_date: '2026-11-01', snoozed_until: '2026-12-05' }),
+    item('Future', { start_working_on: '2026-12-03', snoozed_until: '2026-12-10' })
+  ];
+  const html = await renderRecords(rows, { scope: 'all' }, 'owner', 'calendar');
+  assert.match(html, /Needs work now<\/span><strong>1<\/strong>/);
+  assert.match(html, /1 deferred/);
+  assert.match(html, /href="\/work\?owner=all"/);
+  const sections = html.split('<h3>');
+  assert.match(sections[1], /Returned/);
+  assert.match(sections[2], /Future.*Snoozed until Dec 10, 2026/);
+  assert.match(sections[4], /Deferred.*Snoozed until Dec 5, 2026/);
+  assert.equal(html.match(/Snoozed until/g).length, 2);
+});
+
+test('workspace totals include archived records while each tab only lists its own rows', async () => {
+  const rows = [item('Current'), item('Finished', { status: 'complete' }), item('Retired', { archived_at: today })];
+  const current = await renderRecords(rows, {});
+  const archived = await renderRecords(rows, { view: 'archived' });
+  for (const html of [current, archived]) assert.match(html, /Workspace total: 3 · 2 non-archived · 1 archived/);
+  assert.match(current, /Finished/);
+  assert.doesNotMatch(current, /Retired/);
+  assert.match(archived, /Retired/);
+  assert.doesNotMatch(archived, /Finished/);
 });

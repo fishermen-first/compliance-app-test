@@ -244,6 +244,7 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
     recipientsResult,
     vesselsResult,
     itemsResult,
+    archivedResult,
     itemsDueResult
   ] = await Promise.all([
     supabase.rpc('settings_get_access_rows', { target_company_id: companyId }),
@@ -269,6 +270,11 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
       .from('compliance_items')
       .select('id', { count: 'exact', head: true })
       .eq('company_id', companyId)
+      .not('archived_at', 'is', null),
+    supabase
+      .from('compliance_items')
+      .select('id', { count: 'exact', head: true })
+      .eq('company_id', companyId)
       .gte('expiration_date', startOfWeekDate)
       .lt('expiration_date', endOfWeekDate)
       .neq('status', 'complete')
@@ -284,10 +290,13 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
   const assignmentsReliable = !accessRowsResult.error;
   const canShowAccessTable = !accessRowsResult.error;
   const canShowOwnerRows = !ownerCodesResult.error;
+  const total = itemsResult.count;
+  const archived = archivedResult.count;
+  const countsVerified = !itemsResult.error && !archivedResult.error && total !== null && archived !== null && total >= archived;
   const warnings = [
     accessRowsResult.error ? 'Customer access could not be loaded safely. Re-check users before changing owner mappings.' : null,
     ownerCodesResult.error ? 'Owner-code mapping could not be loaded safely.' : null,
-    itemsResult.error ? 'Imported record counts could not be verified.' : null,
+    !countsVerified ? 'Record counts could not be verified.' : null,
     itemsDueResult.error ? 'Items due this week could not be verified.' : null
   ].filter(Boolean) as string[];
 
@@ -320,7 +329,12 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
     { label: 'Workspace', value: company?.name ?? 'Workspace', small: true },
     { label: 'Timezone', value: formatTimezone(company?.timezone), small: true },
     { label: 'Active vessels', value: vesselsResult.error ? 'Needs verification' : String(vesselsResult.count ?? 0), needsVerification: Boolean(vesselsResult.error) },
-    { label: 'Imported records', value: itemsResult.error ? 'Needs verification' : String(itemsResult.count ?? 0), needsVerification: Boolean(itemsResult.error) },
+    {
+      label: 'Total records',
+      value: countsVerified ? String(total) : 'Needs verification',
+      detail: countsVerified ? `${total - archived} non-archived · ${archived} archived` : null,
+      needsVerification: !countsVerified
+    },
     { label: 'Items due this week', value: itemsDueResult.error ? 'Needs verification' : String(itemsDueThisWeek), needsVerification: Boolean(itemsDueResult.error) }
   ];
   const appAdminContaminationRows = accessRows.filter((row) => row.app_admin_contamination);
@@ -402,7 +416,7 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
           {summaryCells.map((cell) => (
             <div className={`summary-cell${cell.needsVerification ? ' needs-verification' : ''}`} key={cell.label}>
               <dt>{cell.label}</dt>
-              <dd className={cell.small ? 'text' : undefined}>{cell.value}</dd>
+              <dd className={cell.small ? 'text' : undefined}>{cell.value}{cell.detail && <small>{cell.detail}</small>}</dd>
             </div>
           ))}
         </dl>

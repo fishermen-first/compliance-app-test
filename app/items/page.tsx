@@ -184,9 +184,14 @@ function ItemCell({ item, column, today }: { item: ComplianceItem; column: Colum
 
 export default async function ItemsPage({ searchParams }: ItemsPageProps) {
   const { membership, company, profile, user } = await getCustomerContext();
-  const [allItems, ownerCodes] = await Promise.all([getCustomerItems(membership.company_id, { includeArchived: searchParams?.view === 'archived' }), getCompanyOwnerCodes(membership.company_id)]);
+  const [workspaceItems, ownerCodes] = await Promise.all([
+    getCustomerItems(membership.company_id, { includeArchived: true }),
+    getCompanyOwnerCodes(membership.company_id)
+  ]);
+  const nonArchived = workspaceItems.filter((item) => !item.archived_at);
   const today = workspaceToday(company?.timezone || 'America/Los_Angeles');
   const view = ['snoozed', 'awaiting', 'archived'].includes(searchParams?.view ?? '') ? searchParams!.view! : 'all';
+  const allItems = view === 'archived' ? workspaceItems : nonArchived;
   const mappedCodes = ownerCodes.filter((owner) => owner.is_assigned_to_current_user).map((owner) => owner.code);
   const canManageItem = (item: ComplianceItem) => membership.role === 'owner' || (membership.role === 'office_user' && itemHasAnyOwnerCode(item, mappedCodes));
   const canCreateItems = canCreateComplianceItems(membership.role);
@@ -243,7 +248,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
           <div>
             <p className="eyebrow">Records</p>
             <h1>Compliance records</h1>
-            <p>Every record in the workspace - current, upcoming, complete, and discontinued.</p>
+            <p>Workspace total: {workspaceItems.length} · {nonArchived.length} non-archived · {workspaceItems.length - nonArchived.length} archived</p>
           </div>
           <div className="header-action-row">
             <form action="/items" className="search-form">
@@ -261,7 +266,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
         </header>
 
         {records !== allItems && <p>{card === 'due' ? 'Due soon' : 'Overdue compliance'} · {everyone ? 'Everyone' : 'Mine'} · Includes snoozed records. <Link href={itemsHref(searchParams, { card: undefined, scope: undefined, page: undefined })}>Clear dashboard filter</Link></p>}
-        <nav className="work-scope" aria-label="Record view">{[['all', 'All records'], ['snoozed', 'Snoozed'], ['awaiting', 'Awaiting schedule'], ['archived', 'Archived']].map(([value, label]) => <Link key={value} className={view === value ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: value === 'all' ? undefined : value, page: undefined })}>{label}</Link>)}</nav>
+        <nav className="work-scope" aria-label="Record view">{[['all', 'Non-archived'], ['snoozed', 'Snoozed'], ['awaiting', 'Awaiting schedule'], ['archived', 'Archived']].map(([value, label]) => <Link key={value} className={view === value ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: value === 'all' ? undefined : value, page: undefined })}>{label}</Link>)}</nav>
         <section className="panel queue-filter-panel" aria-label="Item filters">
           <div className="queue-tools">
             <div className="filter-chip-bar">

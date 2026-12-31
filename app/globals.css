@@ -11490,3 +11490,18 @@ button.secondary-link {
     flex-direction: column;
   }
 }
+
+.settings-setup-page .summary-cell dd small,
+.planning-item .planning-snooze {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #285e67;
+}
+
+.customer-summary-grid a[href="#deferred"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

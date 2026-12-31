@@ -2,7 +2,7 @@ import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
 import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { StatusBadge } from '@/components/status-badge';
-import { workspaceToday, daysUntil, formatDate, isWorkQueueItem, itemHasAnyOwnerCode, itemOwnerCodes, type ComplianceItem } from '@/lib/compliance';
+import { workspaceToday, daysUntil, formatDate, itemIsSnoozed, isWorkQueueItem, itemHasAnyOwnerCode, itemOwnerCodes, type ComplianceItem } from '@/lib/compliance';
 import { getCompanyOwnerCodes, getCustomerContext, getCustomerItems, itemVessel } from '@/lib/customer-data';
 import { accessRoleLabel, isCustomerOwnerRole } from '@/lib/roles';
 
@@ -27,7 +27,7 @@ function relativeDate(value: string | null, today: string) {
   return `${days} days`;
 }
 
-function byDate(field: 'start_working_on' | 'expiration_date') {
+function byDate(field: 'start_working_on' | 'expiration_date' | 'snoozed_until') {
   return (a: ComplianceItem, b: ComplianceItem) => (a[field] ?? '9999-12-31').localeCompare(b[field] ?? '9999-12-31');
 }
 
@@ -48,8 +48,14 @@ function planningSections(items: ComplianceItem[], today: string) {
   const needsWorkNow = takeSection(
     items,
     assignedIds,
-    (item) => isWorkQueueItem(item, today) || (daysUntil(item.start_working_on, today) ?? 1) <= 0,
+    (item) => isWorkQueueItem(item, today),
     byDate('expiration_date')
+  );
+  const deferred = takeSection(
+    items,
+    assignedIds,
+    (item) => itemIsSnoozed(item, today) && isWorkQueueItem({ ...item, snoozed_until: null }, today),
+    byDate('snoozed_until')
   );
   const startingSoon = takeSection(
     items,
@@ -74,7 +80,7 @@ function planningSections(items: ComplianceItem[], today: string) {
   return [
     {
       title: 'Needs work now',
-      description: 'Start date has arrived, or the item is already in progress, submitted, ready, or overdue.',
+      description: 'Compliance records in the work queue, excluding snoozed work.',
       items: needsWorkNow,
       empty: 'No items need work right now.'
     },
@@ -90,6 +96,13 @@ function planningSections(items: ComplianceItem[], today: string) {
       items: expiringSoon,
       empty: 'No additional expirations in the next 60 days.'
     },
+    ...(deferred.length ? [{
+      id: 'deferred',
+      title: 'Snoozed work',
+      description: 'These records would otherwise need work now. Each returns to the queue on its snooze date.',
+      items: deferred,
+      empty: ''
+    }] : []),
     {
       title: 'Later scheduled work',
       description: 'Open compliance items with dates farther out or still missing one of the two dates.',
@@ -109,6 +122,7 @@ function PlanningRow({ item, ownerNames, today }: { today: string; item: Complia
       </div>
       <div className="planning-item">
         <b>{item.item_name}</b>
+        {itemIsSnoozed(item, today) && <small className="planning-snooze">Snoozed until {formatDate(item.snoozed_until ?? null)}</small>}
         <p>{item.status_notes || 'No notes'}</p>
       </div>
       <div className="planning-date-cell">
@@ -162,6 +176,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
   const needsWorkNow = sections[0]?.items ?? [];
   const startingSoon = sections[1]?.items ?? [];
   const expiringSoon = sections[2]?.items ?? [];
+  const deferredCount = sections.find((section) => section.id === 'deferred')?.items.length ?? 0;
   const scopeLabel = showAllOwners
     ? 'All owners'
     : selectedOwnerCodes.length
@@ -184,14 +199,14 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
             <h1>Compliance schedule</h1>
             <p>Plan work by start-working and expiration dates, from items needing attention now through upcoming deadlines.</p>
           </div>
-          <Link className="primary-action" href="/">Work queue</Link>
+          <Link className="primary-action" href={showAllOwners ? '/work?owner=all' : '/work?owner=mine'}>{hasValidRequestedOwner ? 'My work queue' : 'Work queue'}</Link>
         </header>
 
         <section className="customer-summary-grid" aria-label="Compliance schedule summary">
           <article>
             <span>Needs work now</span>
             <strong>{needsWorkNow.length}</strong>
-            <p>Start date arrived or status is active</p>
+            <p>In the work queue{deferredCount > 0 && <> · <a href="#deferred">{deferredCount} deferred</a></>}</p>
           </article>
           <article>
             <span>Starting soon</span>
@@ -243,7 +258,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
 
           <div className="planning-list">
             {sections.map((section) => (
-              <section className="planning-section" key={section.title}>
+              <section className="planning-section" id={section.id} key={section.title}>
                 <div className="planning-section-heading">
                   <div>
                     <h3>{section.title}</h3>
