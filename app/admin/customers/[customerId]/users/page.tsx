@@ -1,9 +1,11 @@
 import { getCustomerDetail, getCustomerUsers } from '@/lib/customer-detail';
+import { setupState } from '@/lib/admin/customer-readiness';
+import { HandoffButton } from '../_components/handoff-button';
 import { UsersTable } from '../_components/users-table';
 
 type CustomerUsersPageProps = {
   params: { customerId: string };
-  searchParams?: { message?: string };
+  searchParams?: { message?: string; add?: string; reset?: string };
 };
 
 export default async function CustomerUsersPage({ params, searchParams }: CustomerUsersPageProps) {
@@ -12,23 +14,33 @@ export default async function CustomerUsersPage({ params, searchParams }: Custom
     getCustomerUsers(params.customerId)
   ]);
 
+  const { reason, next } = setupState(customer);
   return (
-    <>
-      <header className="cd-tabhead">
-        <div>
-          <p className="eyebrow">Users &amp; access</p>
-          <h1>Customer users</h1>
-          <p className="desc">
-            Everyone who can log into <strong>{customer.name}</strong>&apos;s workspace. Owner codes limit which records each person sees. Click any row to edit.
-          </p>
+    <section className="cd-body">
+      {searchParams?.message && (
+        <div className="cd-inline-message" role="status">
+          {searchParams.message}
         </div>
-      </header>
-
-      {searchParams?.message ? <div className="cd-inline-message" role="status">{searchParams.message}</div> : null}
-
-      <section className="cd-body">
-        <UsersTable customerId={customer.id} ownerCodes={customer.ownerCodes} users={users} />
-      </section>
-    </>
+      )}
+      {reason && <p>{reason} Adding users and sending invitations are paused.</p>}
+      {next === 'verify' && <p>Verify access by checking the first customer sign-in in Last login.</p>}
+      {customer.pendingInvitationCount > 0 && !reason && (
+        <HandoffButton
+          customerId={customer.id}
+          disabled={false}
+          label={`Send all pending invites (${customer.pendingInvitationCount})`}
+          title="Includes users who have already received a link but have not signed in."
+        />
+      )}
+      <UsersTable
+        key={searchParams?.reset ?? searchParams?.message ?? searchParams?.add ?? 'list'}
+        customerId={customer.id}
+        companyName={customer.name}
+        blocked={reason}
+        openAdd={searchParams?.add === '1'}
+        ownerCodes={customer.ownerCodes}
+        users={users}
+      />
+    </section>
   );
 }

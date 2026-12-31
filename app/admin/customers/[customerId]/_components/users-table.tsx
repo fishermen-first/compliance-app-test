@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { type CustomerOwnerCode, type CustomerRole, type CustomerUser } from '@/lib/customer-detail';
@@ -63,19 +64,20 @@ function sortValue(user: CustomerUser, key: SortKey) {
 }
 
 export function UsersTable({
-  customerId,
+  customerId, companyName, blocked, openAdd,
   ownerCodes,
   users
 }: {
-  customerId: string;
+  customerId: string; companyName: string; blocked: string; openAdd: boolean;
   ownerCodes: CustomerOwnerCode[];
   users: CustomerUser[];
 }) {
+  const router = useRouter();
   const [filter, setFilter] = useState<UserFilter>('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(new Set<string>());
   const [editing, setEditing] = useState<CustomerUser | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(openAdd);
   const [message, setMessage] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; direction: 'asc' | 'desc' }>({ key: 'name', direction: 'asc' });
   const counts = useMemo(
@@ -141,12 +143,12 @@ export function UsersTable({
 
   return (
     <>
-      <UserFilterBar filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} counts={counts} onAddUser={() => setAdding(true)} />
+      <UserFilterBar blocked={blocked} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} counts={counts} onAddUser={() => setAdding(true)} />
 
       {message ? <div className="cd-inline-message" role="status">{message}</div> : null}
 
       {selectedUsers.length > 0 ? (
-        <UserBulkBar selectedUsers={selectedUsers} onClear={() => setSelected(new Set())} onMessage={setMessage} />
+        <UserBulkBar blocked={blocked} selectedUsers={selectedUsers} onClear={() => setSelected(new Set())} onMessage={setMessage} />
       ) : null}
 
       <div className="cd-table" role="grid" aria-label="Customer users">
@@ -201,21 +203,24 @@ export function UsersTable({
             <span className={`cd-chip ${user.status}`}>{statusLabel[user.status]}</span>
             <div className={`last-login${user.lastLoginAt ? '' : ' never'}`}>{formatRelative(user.lastLoginAt) || 'Never'}</div>
             <div className="row-menu" onClick={(event) => event.stopPropagation()}>
-              <button type="button" aria-label="Row actions" onClick={() => setEditing(user)}>
+              <button type="button" aria-label={`Edit ${user.name || user.email || 'user'}`} onClick={() => setEditing(user)}>
                 <MoreHorizontal aria-hidden="true" />
               </button>
             </div>
           </div>
         ))}
-        {rows.length === 0 ? <div className="cd-table-empty">No users match the current filters.</div> : null}
+        {rows.length === 0 ? <div className="cd-table-empty">{users.length ? 'No users match the current filters.' : 'No users yet.'}</div> : null}
         <div className="cd-tablefoot">
           <span><strong>{rows.length}</strong> of {users.length} users</span>
           <span>Click any row to edit access</span>
         </div>
       </div>
 
-      {editing ? <UserEditDrawer customerId={customerId} ownerCodes={ownerCodes} user={editing} onClose={() => setEditing(null)} /> : null}
-      {adding ? <UserAddDrawer customerId={customerId} ownerCodes={ownerCodes} onClose={() => setAdding(false)} /> : null}
+      {editing ? <UserEditDrawer blocked={blocked} customerId={customerId} ownerCodes={ownerCodes} user={editing} onClose={() => setEditing(null)} /> : null}
+      {adding && !blocked ? <UserAddDrawer companyName={companyName} customerId={customerId} ownerCodes={ownerCodes} onClose={() => {
+        setAdding(false);
+        if (openAdd) router.replace(`/admin/customers/${customerId}/users`, { scroll: false });
+      }} /> : null}
     </>
   );
 }

@@ -5,6 +5,7 @@ import { Search, UserPlus } from 'lucide-react';
 type UserFilter = 'all' | 'active' | 'pending' | 'attention';
 
 type UserFilterBarProps = {
+  blocked: string;
   filter: UserFilter;
   setFilter: (filter: UserFilter) => void;
   search: string;
@@ -13,7 +14,7 @@ type UserFilterBarProps = {
   onAddUser: () => void;
 };
 
-export function UserFilterBar({ filter, setFilter, search, setSearch, counts, onAddUser }: UserFilterBarProps) {
+export function UserFilterBar({ blocked, filter, setFilter, search, setSearch, counts, onAddUser }: UserFilterBarProps) {
   const tabs = [
     { id: 'all' as const, label: 'All', count: counts.all },
     { id: 'active' as const, label: 'Active', count: counts.active },
@@ -26,7 +27,7 @@ export function UserFilterBar({ filter, setFilter, search, setSearch, counts, on
       <div className="search">
         <Search aria-hidden="true" />
         <input
-          type="text"
+          type="search" aria-label="Search users"
           placeholder="Search by name or email..."
           value={search}
           onChange={(event) => setSearch(event.target.value)}
@@ -46,7 +47,7 @@ export function UserFilterBar({ filter, setFilter, search, setSearch, counts, on
           </button>
         ))}
       </div>
-      <button className="cd-add-user" type="button" title="Add user" onClick={onAddUser}>
+      <button className="cd-add-user" type="button" disabled={!!blocked} title={blocked || "Add user"} onClick={onAddUser}>
         <UserPlus aria-hidden="true" /> Add user
       </button>
     </div>

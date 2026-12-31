@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { Resend } from 'resend';
 import { getAppAdminClassification } from '@/lib/app-admins';
-import { type CustomerRole, normalizedEmail, relation, toAppRole } from '@/lib/customer-detail';
+import { setupState } from '@/lib/admin/customer-readiness';
+import { getCustomerDetail, type CustomerRole, normalizedEmail, relation, toAppRole } from '@/lib/customer-detail';
 import { createLoginLink } from '@/lib/login-link';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -269,6 +270,8 @@ async function sendInvitationLink(admin: ReturnType<typeof createAdminClient>, i
   if (!invitation) throw new Error('Invitation not found.');
   if (invitation.accepted_at) throw new Error('This invitation has already been accepted.');
 
+  const { reason } = setupState(await getCustomerDetail(invitation.company_id, 'summary'));
+  if (reason) throw new Error(reason);
   const email = await assertCustomerEmail(invitation.email ?? '');
   await assertNoActiveMembershipInAnotherCompany(admin, invitation.company_id, email);
   const apiKey = process.env.RESEND_API_KEY;
@@ -466,12 +469,18 @@ export async function bulkResendInvitations(invitationIds: string[]): Promise<Ac
 
   const admin = createAdminClient();
   const customerIds = new Set<string>();
+  let failures = 0;
 
   for (const invitationId of invitationIds) {
-    customerIds.add(await sendInvitationLink(admin, invitationId));
+    try {
+      customerIds.add(await sendInvitationLink(admin, invitationId));
+    } catch {
+      failures++;
+    }
   }
 
   customerIds.forEach(revalidateCustomer);
+  if (failures) return { message: `${invitationIds.length - failures} sent. ${failures} could not be confirmed.` };
   return { message: `${invitationIds.length} invitation${invitationIds.length === 1 ? '' : 's'} resent.` };
 }
 
@@ -484,61 +493,15 @@ export async function handoffCustomer(customerId: string): Promise<ActionResult>
   }
 
   const admin = createAdminClient();
-  const [
-    itemsResult,
-    ownerCodesResult,
-    membershipsResult,
-    invitationsResult
-  ] = await Promise.all([
-    admin.from('compliance_items').select('id', { count: 'exact', head: true }).eq('company_id', customerId),
-    admin
-      .from('company_owner_codes')
-      .select('id, code, user_id, pending_email, handoff_exempt, handoff_exemption_reason, profiles!company_owner_codes_user_id_fkey(email)')
-      .eq('company_id', customerId),
-    admin
-      .from('company_memberships')
-      .select('id, profiles(email)')
-      .eq('company_id', customerId),
-    admin
-      .from('company_invitations')
-      .select('id, email, accepted_at')
-      .eq('company_id', customerId)
-      .is('accepted_at', null)
-  ]);
-
-  const firstError = [itemsResult, ownerCodesResult, membershipsResult, invitationsResult].find((result) => result.error)?.error;
-  if (firstError) throw new Error(firstError.message);
-
-  const ownerCodes = (ownerCodesResult.data ?? []) as Array<OwnerCodeRow & { profiles?: { email: string | null } | { email: string | null }[] | null }>;
-  const memberships = (membershipsResult.data ?? []) as Array<{ profiles?: { email: string | null } | { email: string | null }[] | null }>;
-  const invitations = (invitationsResult.data ?? []) as Array<{ id: string; email: string | null }>;
-  const customerMembershipCount = memberships.filter((membership) => {
-    const profile = relation(membership.profiles);
-    return profile?.email && !classification.appAdminEmails.has(normalizedEmail(profile.email));
-  }).length;
-  const pendingInvitations = invitations.filter((invite) => {
+  const { reason } = setupState(await getCustomerDetail(customerId, 'summary'));
+  if (reason) return { message: reason };
+  const { data, error } = await admin.from('company_invitations')
+    .select('id, email').eq('company_id', customerId).is('accepted_at', null);
+  if (error) throw error;
+  const pendingInvitations = data.filter(invite => {
     const email = normalizedEmail(invite.email);
     return email && !classification.appAdminEmails.has(email);
   });
-  const ownerCodesReady = ownerCodes.length > 0 && ownerCodes.every((owner) => {
-    const profile = relation(owner.profiles);
-    const email = normalizedEmail(profile?.email ?? owner.pending_email);
-    if (email && classification.appAdminEmails.has(email)) return false;
-    if (owner.handoff_exempt && owner.handoff_exemption_reason?.trim()) return true;
-    return Boolean((owner.user_id || owner.pending_email) && email && !classification.appAdminEmails.has(email));
-  });
-
-  if ((itemsResult.count ?? 0) === 0) {
-    return { message: 'Import the customer workbook before sending invites.' };
-  }
-
-  if (!ownerCodesReady) {
-    return { message: 'Map or explicitly exempt every owner code before sending invites.' };
-  }
-
-  if (customerMembershipCount + pendingInvitations.length === 0) {
-    return { message: 'Stage at least one customer user before handoff.' };
-  }
 
   if (pendingInvitations.length === 0) {
     revalidateCustomer(customerId);

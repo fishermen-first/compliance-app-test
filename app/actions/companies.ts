@@ -63,5 +63,5 @@ export async function createCompany(formData: FormData) {
   }
 
   revalidatePath('/admin');
-  redirect(customerConsolePath(company.id, 'Workspace created. Import the compliance workbook next.'));
+  redirect(`/admin/customers/${company.id}/import`);
 }

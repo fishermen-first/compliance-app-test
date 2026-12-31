@@ -21,9 +21,14 @@ export function HandoffButton({
   const [message, setMessage] = useState<string | null>(null);
 
   function send() {
+    if (!window.confirm('Send login links to all pending users, including anyone already emailed?')) return;
     startTransition(async () => {
-      const result = await handoffCustomer(customerId);
-      setMessage(result.message);
+      try {
+        const result = await handoffCustomer(customerId);
+        setMessage(result.message);
+      } catch {
+        setMessage('Delivery could not be confirmed. Check diagnostics before retrying.');
+      }
       router.refresh();
     });
   }
@@ -31,7 +36,7 @@ export function HandoffButton({
   return (
     <div className="cd-handoff-action">
       <button
-        className="primary-btn"
+        className="cd-button"
         type="button"
         aria-disabled={disabled || pending}
         disabled={disabled || pending}

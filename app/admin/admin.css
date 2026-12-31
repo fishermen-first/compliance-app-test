@@ -1,0 +1,379 @@
+.ff-admin {
+  width: min(1240px, 93%);
+  margin: auto;
+  padding-bottom: 48px;
+  overflow-wrap: anywhere;
+}
+.ff-directory {
+  max-width: 960px;
+}
+.ff-admin a,
+.ff-account button,
+.ff-admin summary {
+  color: var(--teal-dark);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ff-admin a:hover {
+  text-decoration: underline;
+}
+.ff-admin :focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
+}
+.ff-admin button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ff-line,
+.ff-actions,
+.ff-setup,
+.ff-setup ol,
+.ff-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.ff-line,
+.ff-setup {
+  justify-content: space-between;
+}
+.ff-line {
+  margin: 28px 0 20px;
+}
+.ff-line h1 {
+  margin: 0;
+  font: 600 clamp(23px, 3vw, 32px)/1.2 var(--font-sans);
+  letter-spacing: -0.03em;
+}
+.ff-account {
+  margin-top: 0;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--teal-dark);
+  font-size: 14px;
+}
+.ff-account button {
+  border: 0;
+  background: transparent;
+  padding: 8px;
+}
+.ff-search {
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  width: min(100%, 380px);
+}
+.ff-companies {
+  padding: 0;
+  margin: 18px 0;
+}
+.ff-companies li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 145px 240px;
+  align-items: center;
+  gap: 16px;
+  background: var(--panel);
+  padding: 20px;
+  border: 1px solid var(--line);
+}
+.ff-companies li:first-child {
+  border-radius: 12px 12px 0 0;
+}
+.ff-companies li:last-child {
+  border-radius: 0 0 12px 12px;
+}
+.ff-companies li:only-child {
+  border-radius: 12px;
+}
+.ff-companies li + li {
+  border-top: 0;
+}
+.ff-companies li:hover {
+  background: #fafdf9;
+}
+.ff-name {
+  font-size: 18px;
+}
+.ff-companies small {
+  display: block;
+  margin-top: 6px;
+  color: #54635e;
+}
+.ff-actions {
+  justify-content: flex-end;
+  font-size: 14px;
+}
+.ff-live,
+.ff-wait {
+  justify-self: start;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 20px;
+  padding: 5px 10px;
+}
+.ff-live {
+  color: var(--teal-dark);
+  background: var(--green-soft);
+}
+.ff-wait {
+  color: #785014;
+  background: var(--amber-soft);
+}
+.ff-dialog {
+  padding: 24px;
+  border: 0;
+  border-radius: 14px;
+  width: min(440px, 94vw);
+  margin: auto;
+  color: var(--ink);
+  background: var(--panel);
+}
+.ff-dialog h2 {
+  margin: 0 0 16px;
+}
+.ff-dialog .admin-create-form {
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ff-dialog .admin-create-form button[type='button'] {
+  background: transparent;
+  color: var(--teal-dark);
+}
+.ff-admin dialog::backdrop {
+  background: rgb(12 33 30 / 35%);
+}
+.ff-setup {
+  background: var(--panel);
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.ff-setup ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: #54635e;
+}
+.ff-setup [aria-current] {
+  color: var(--teal-dark);
+  font-weight: 700;
+}
+.ff-tabs {
+  border-bottom: 1px solid var(--line-strong);
+  gap: 24px;
+  margin-bottom: 22px;
+}
+.ff-tabs a {
+  padding: 12px 0;
+  border-bottom: 3px solid transparent;
+  color: #54635e;
+}
+.ff-tabs [aria-current] {
+  border-color: var(--teal);
+  color: var(--teal-dark);
+}
+.ff-sub {
+  display: inline-block;
+  margin-bottom: 16px;
+}
+.ff-admin .cd-body {
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ff-admin .cd-tabhead {
+  padding: 0 0 20px;
+  flex-wrap: wrap;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.ff-admin .cd-tabhead h1 {
+  font-size: 21px;
+}
+.ff-admin .cd-inline-message {
+  margin: 12px 0;
+}
+.ff-admin .cd-table,
+.ff-admin .cd-panel {
+  overflow-x: auto;
+  min-width: 0;
+}
+.ff-admin .cd-table .row {
+  min-width: 1110px;
+}
+.ff-admin dialog.cd-drawer {
+  border: 0;
+  padding: 0;
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100%;
+  margin: 0 0 0 auto;
+  color: var(--ink);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.ff-admin dialog:not([open]) {
+  display: none;
+}
+.ff-admin .drawer-foot {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.ff-admin .drawer-foot .status-note {
+  margin-right: auto;
+}
+.ff-admin .cd-drawer .drawer-body {
+  align-content: start;
+}
+.ff-admin .cd-drawer .count {
+  white-space: normal;
+}
+@media (max-width: 1100px) {
+  .ff-admin .cd-tabhead,
+  .ff-admin .cd-filter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ff-admin .cd-filter .pills,
+  .ff-admin .cd-import-actions,
+  .ff-admin .cd-inline-upload,
+  .ff-admin .cd-bulk {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .ff-admin .cd-filter .pills {
+    justify-self: start;
+  }
+  .ff-admin .cd-filter .search input {
+    min-width: 0;
+    width: 100%;
+  }
+  .ff-admin .cd-add-user {
+    justify-self: start;
+  }
+}
+@media (max-width: 760px) {
+  .ff-companies li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 14px;
+    gap: 10px;
+  }
+  .ff-companies .ff-actions {
+    grid-column: 1/-1;
+    justify-content: flex-start;
+  }
+  .ff-tabs {
+    gap: 4px 14px;
+    font-size: 14px;
+  }
+  .ff-admin .cd-drawer .codes-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ff-admin .cd-drawer :is(.drawer-head, .drawer-body, .drawer-foot) {
+    padding: 14px;
+  }
+}
+@media (max-width: 1200px) {
+  .ff-admin .cd-table .last-login {
+    display: block;
+  }
+  .ff-admin .cd-table .row.head {
+    display: none;
+  }
+  .ff-admin .cd-table .row.body {
+    min-width: 0;
+    grid-template-columns: 24px minmax(0, 1fr) 36px;
+    gap: 8px;
+    padding: 14px;
+  }
+  .ff-admin .row.body > * {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .ff-admin .row.body .checkbox {
+    grid-area: 1 / 1;
+  }
+  .ff-admin .row.body .row-menu {
+    grid-area: 1 / 3;
+  }
+  .ff-admin .row.body .last-login::before {
+    content: 'Last login · ';
+  }
+  .ff-admin .cd-tablefoot {
+    flex-wrap: wrap;
+  }
+}
+
+.ff-admin .cd-file-button:focus-within {
+  outline: 3px solid var(--teal);
+}
+.ff-admin .cd-drawer .drawer-foot .status-note {
+  flex-basis: 100%;
+  color: #465650;
+}
+.ff-admin .cd-drawer .section-head {
+  flex-wrap: wrap;
+}
+.ff-admin .cd-drawer .drawer-section small {
+  color: #465650;
+}
+.ff-admin .cd-panel > summary {
+  padding: 14px;
+}
+.ff-admin .cd-panel > :is(p, small, h2) {
+  margin-inline: 14px;
+}
+.ff-admin .cd-panel > small {
+  display: block;
+  margin-bottom: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ff-admin .cd-drawer {
+    animation: none;
+  }
+}
+
+.ff-mapping {
+  position: relative;
+  background: var(--panel);
+  display: grid;
+  grid-template-columns: 100px 130px minmax(0, 1fr) 128px;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+}
+.ff-mapping + .ff-mapping { border-top: 1px solid var(--line); }
+.ff-mapping form { margin: 0; }
+.ff-code { display: grid; gap: 3px; }
+.ff-code small { color: #54635e; }
+.ff-mapping .cd-chip { justify-self: start; }
+.ff-mapping .cd-code-form { grid-template-columns: minmax(170px, 2fr) minmax(195px, 3fr) auto; }
+.ff-exception { font-size: 14px; }
+.ff-exception summary { width: fit-content; margin-left: auto; padding: 9px 0; }
+.ff-exception[open] { grid-column: 1 / -1; }
+@media (min-width: 991px) {
+  .ff-exception[open] summary { position: absolute; right: 20px; top: 16px; }
+}
+.ff-exception .cd-exempt-form {
+  align-items: center;
+  padding: 12px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+@media (max-width: 990px) {
+  .ff-mapping { grid-template-columns: auto 1fr auto; gap: 10px; padding: 14px; }
+  .ff-mapping .cd-code-form { grid-column: 1 / -1; grid-row: 2; }
+  .ff-exception:not([open]) { grid-area: 1 / 3; }
+  .ff-mapping .cd-code-form { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; }
+}
+@media (min-width: 571px) and (max-width: 990px) {
+  .ff-exception[open] summary { position: absolute; right: 14px; top: 14px; }
+}
+@media (max-width: 570px) {
+  .ff-mapping { grid-template-columns: 1fr auto; }
+  .ff-mapping .cd-code-form { grid-template-columns: minmax(0, 1fr) auto; }
+  .ff-mapping .cd-code-form input[name=personName] { grid-column: 1 / -1; }
+  .ff-mapping .ff-exception { grid-area: 3 / 1 / 4 / -1; }
+  .ff-exception summary { padding: 5px 0; }
+}

@@ -1,12 +1,11 @@
 import { redirect } from 'next/navigation';
 import { getAppAdminClassification } from '@/lib/app-admins';
-import { toAdminCustomerNavData } from '@/lib/admin-customer-workspace';
+import Link from 'next/link';
+import { signOut } from '@/app/actions/auth';
+import { setupState } from '@/lib/admin/customer-readiness';
 import { getCustomerDetail } from '@/lib/customer-detail';
 import { createClient } from '@/lib/supabase/server';
-import { CustomerNav } from './_components/customer-nav';
-import { GlobalRail } from './_components/global-rail';
-import { StatusBar } from './_components/status-bar';
-
+import { CustomerNav, SetupAction } from './_components/customer-nav';
 type CustomerLayoutProps = {
   children: React.ReactNode;
   params: { customerId: string };
@@ -29,18 +28,37 @@ async function requireFfAdminViewer() {
 }
 
 export default async function CustomerLayout({ children, params }: CustomerLayoutProps) {
-  const user = await requireFfAdminViewer();
+  await requireFfAdminViewer();
   const customer = await getCustomerDetail(params.customerId);
-  const navCustomer = toAdminCustomerNavData(customer);
-
+  const state = setupState(customer);
+  const steps = ['Company', 'Workbook review', 'Owner codes', 'Users', 'First login'];
+  const current = customer.gates.findIndex((g) => g.current) + 1;
   return (
-    <div className="cd-shell">
-      <GlobalRail userEmail={user.email ?? null} />
-      <CustomerNav customer={navCustomer} />
-      <main className="cd-main" data-screen-label="FF Admin Customer Cockpit">
-        <StatusBar customer={customer} />
-        {children}
-      </main>
-    </div>
+    <main className="ff-admin">
+      <header className="ff-line ff-account">
+        <Link href="/admin">← All companies</Link>
+        <form action={signOut}>
+          <button>Log out</button>
+        </form>
+      </header>
+      <div className="ff-line">
+        <h1>{customer.name}</h1>
+        <span className={state.next ? 'ff-wait' : 'ff-live'}>{state.label}</span>
+      </div>
+      {state.next && (
+        <section className="ff-setup" aria-label="Setup progress">
+          <ol>
+            {steps.map((step, i) => (
+              <li key={step} aria-current={i === current ? 'step' : undefined}>
+                {i === 0 || customer.gates[i - 1]?.done ? '✓' : i + 1} {step}
+              </li>
+            ))}
+          </ol>
+          <SetupAction href={state.next === 'users' ? state.href + '?add=1' : state.href} label={state.action} />
+        </section>
+      )}
+      <CustomerNav id={customer.id} />
+      {children}
+    </main>
   );
 }

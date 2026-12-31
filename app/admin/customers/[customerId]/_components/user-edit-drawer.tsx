@@ -1,5 +1,7 @@
 'use client';
 
+import { UserDialog } from './user-dialog';
+
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useMemo, useState, useTransition } from 'react';
 import { RefreshCw, X } from 'lucide-react';
@@ -55,11 +57,13 @@ function formatDate(value: Date | string | null) {
 }
 
 export function UserEditDrawer({
+  blocked,
   customerId,
   ownerCodes,
   user,
   onClose
 }: {
+  blocked: string;
   customerId: string;
   ownerCodes: CustomerOwnerCode[];
   user: CustomerUser;
@@ -147,8 +151,12 @@ export function UserEditDrawer({
   function resend() {
     if (user.kind !== 'invitation') return;
     startTransition(async () => {
-      const result = await resendInvitation(keyId(user.id));
-      setMessage(result.message);
+      try {
+        const result = await resendInvitation(keyId(user.id));
+        setMessage(result.message);
+      } catch {
+        setMessage('Could not confirm delivery. Check setup and email before retrying.');
+      }
       router.refresh();
     });
   }
@@ -167,9 +175,7 @@ export function UserEditDrawer({
   }
 
   return (
-    <>
-      <div className="cd-drawer-scrim" onClick={onClose} />
-      <aside className="cd-drawer" role="dialog" aria-label={`Edit ${user.name ?? user.email ?? 'customer user'}`}>
+    <UserDialog onClose={onClose} label={`Edit ${user.name ?? user.email ?? 'customer user'}`}>
         <header className="drawer-head">
           <div className="top">
             <div className="avatar" style={{ background: avatarHue(user.name ?? user.email) }}>
@@ -211,7 +217,7 @@ export function UserEditDrawer({
                   {user.email ? 'Changing email will update this customer login.' : 'Needed before this person can log in.'}
                 </span>
                 {user.kind === 'invitation' && (user.status === 'pending' || user.status === 'expired') ? (
-                  <button type="button" className="inline-action" onClick={resend} disabled={pending}>
+                  <button type="button" className="inline-action" onClick={resend} title={blocked || undefined} disabled={pending || !!blocked}>
                     <RefreshCw aria-hidden="true" /> Resend invite
                   </button>
                 ) : null}
@@ -226,15 +232,15 @@ export function UserEditDrawer({
                 <label htmlFor="d-role">Workspace role</label>
                 <select id="d-role" value={role} onChange={(event) => setRole(event.target.value as CustomerRole)}>
                   {role !== 'owner' && role !== 'office_user' ? <option value={role} disabled>{role} - legacy role</option> : null}
-                  <option value="owner">owner - workspace owner</option>
-                  <option value="office_user">office_user - edit assigned work</option>
+                  <option value="owner">Workspace owner</option>
+                  <option value="office_user">Office user</option>
                 </select>
               </div>
             </div>
 
             <div className="drawer-section">
               <div className="section-head">
-                <h3>Owner codes this user can see</h3>
+                <h3>Owner codes for the default queue</h3>
                 <span className="meta">{visibleRecords} records visible</span>
               </div>
               <div className="codes-grid">
@@ -286,7 +292,7 @@ export function UserEditDrawer({
             </div>
 
             <div className="danger-zone">
-              <h3>Danger zone</h3>
+              <h3>Manage access</h3>
               <p>Suspending blocks login but preserves records. Removing wipes this person from the workspace.</p>
               <div className="danger-actions">
                 <button type="button" onClick={() => stub('suspend')}>Suspend user</button>
@@ -302,7 +308,6 @@ export function UserEditDrawer({
             <button type="submit" className="primary" disabled={pending}>Save changes</button>
           </footer>
         </form>
-      </aside>
-    </>
+    </UserDialog>
   );
 }

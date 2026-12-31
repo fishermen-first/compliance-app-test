@@ -38,6 +38,7 @@ type ItemRow = {
   id: string;
   vessel_id: string | null;
   owner_current: string | null;
+  compliance_item_owner_codes: { owner_code: string }[];
   item_name: string;
   period_label: string | null;
   status: ComplianceItemStatus;
@@ -108,17 +109,6 @@ type AuditRow = {
   metadata: unknown;
 };
 
-type MembershipIndexRow = {
-  company_id: string;
-  profiles?: ProfileRelation | ProfileRelation[] | null;
-};
-
-type InvitationIndexRow = {
-  company_id: string;
-  email: string | null;
-  accepted_at: string | null;
-};
-
 type OwnerCodeStatus = 'mapped' | 'pending' | 'needs-email' | 'exempt' | 'invalid-admin-email';
 
 type InviteFailureRow = {
@@ -128,42 +118,11 @@ type InviteFailureRow = {
   createdAt: string;
 };
 
-export type AdminCustomerNavData = {
-  id: string;
-  name: string;
-  timezone: string;
-  createdAt: string;
-  vesselCount: number;
-  itemCount: number;
-  ownerCodeCount: number;
-  userCount: number;
-  pendingInvitationCount: number;
-  gates: CustomerDetail['gates'];
-  lastEditAt: string;
-  lastEditBy: string | null;
-};
-
 export type AdminCustomerWorkspace = {
   customer: CustomerDetail;
-  nav: AdminCustomerNavData;
-  nextAction: {
-    title: string;
-    detail: string;
-    href: string;
-    tone: 'ready' | 'attention' | 'info';
-  };
-  customerRows: Array<{
-    id: string;
-    name: string;
-    state: string;
-    tone: 'ready' | 'attention' | 'danger';
-    nextAction: string;
-    nextHref: string;
-    users: number;
-    updatedAt: string;
-  }>;
   importReview: {
     latestRun: ImportRunRow | null;
+    history: ImportRunRow[];
     warnings: ImportWarningRow[];
     issues: ImportIssueRow[];
     metrics: {
@@ -221,146 +180,6 @@ export type AdminCustomerWorkspace = {
   };
 };
 
-export function toAdminCustomerNavData(customer: CustomerDetail): AdminCustomerNavData {
-  return {
-    id: customer.id,
-    name: customer.name,
-    timezone: customer.timezone,
-    createdAt: customer.createdAt.toISOString(),
-    vesselCount: customer.vesselCount,
-    itemCount: customer.itemCount,
-    ownerCodeCount: customer.ownerCodeCount,
-    userCount: customer.userCount,
-    pendingInvitationCount: customer.pendingInvitationCount,
-    gates: customer.gates,
-    lastEditAt: customer.lastEditAt.toISOString(),
-    lastEditBy: customer.lastEditBy
-  };
-}
-
-function formatDateLabel(value: string | Date) {
-  const date = value instanceof Date ? value : new Date(value);
-  const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / (24 * 60 * 60 * 1000)));
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date);
-}
-
-function itemCountsByOwner(items: ItemRow[]) {
-  const counts = new Map<string, number>();
-
-  items.forEach((item) => {
-    if (!item.owner_current) return;
-    counts.set(item.owner_current, (counts.get(item.owner_current) ?? 0) + 1);
-  });
-
-  return counts;
-}
-
-function profileEmail(row: { profiles?: ProfileRelation | ProfileRelation[] | null }) {
-  return normalizedEmail(relation(row.profiles)?.email);
-}
-
-function stageForCounts(counts: {
-  id: string;
-  items: number;
-  ownerCodes: number;
-  mappedOwnerCodes: number;
-  users: number;
-  pendingInvites: number;
-}) {
-  if (counts.items === 0) {
-    return {
-      state: 'Workbook needed',
-      tone: 'attention' as const,
-      nextAction: 'Import workbook',
-      nextHref: `/admin/customers/${counts.id}/import`
-    };
-  }
-
-  if (counts.ownerCodes === 0) {
-    return {
-      state: 'Review import',
-      tone: 'attention' as const,
-      nextAction: 'Review owner codes',
-      nextHref: `/admin/customers/${counts.id}/import`
-    };
-  }
-
-  if (counts.mappedOwnerCodes < counts.ownerCodes) {
-    const remaining = counts.ownerCodes - counts.mappedOwnerCodes;
-    return {
-      state: 'Map owners',
-      tone: 'attention' as const,
-      nextAction: `${remaining} owner code${remaining === 1 ? '' : 's'} need review`,
-      nextHref: `/admin/customers/${counts.id}/codes`
-    };
-  }
-
-  if (counts.users + counts.pendingInvites === 0) {
-    return {
-      state: 'Add users',
-      tone: 'attention' as const,
-      nextAction: 'Stage customer users',
-      nextHref: `/admin/customers/${counts.id}/users`
-    };
-  }
-
-  return {
-    state: 'Users staged',
-    tone: 'ready' as const,
-    nextAction: 'Verify first login',
-    nextHref: `/admin/customers/${counts.id}/diagnostics`
-  };
-}
-
-function nextActionFor(customer: CustomerDetail) {
-  const blocking = customer.gates.find((gate) => !gate.done);
-
-  if (!blocking) {
-    return {
-      title: 'Workspace handoff is verified',
-      detail: 'Customer setup gates are complete. Use diagnostics for support checks and reminder delivery.',
-      href: `/admin/customers/${customer.id}/diagnostics`,
-      tone: 'ready' as const
-    };
-  }
-
-  if (blocking.id === 'workbook') {
-    return {
-      title: 'Import the customer workbook',
-      detail: 'Create the imported work queue before mapping owner codes or inviting users.',
-      href: `/admin/customers/${customer.id}/import`,
-      tone: 'attention' as const
-    };
-  }
-
-  if (blocking.id === 'codes') {
-    return {
-      title: 'Map owner codes before customer handoff',
-      detail: 'Every imported owner code needs a customer email or an explicit exception before invites go out.',
-      href: `/admin/customers/${customer.id}/codes`,
-      tone: 'attention' as const
-    };
-  }
-
-  if (blocking.id === 'users') {
-    return {
-      title: 'Stage customer users',
-      detail: 'Add the customer people who should receive login access after owner-code mapping is safe.',
-      href: `/admin/customers/${customer.id}/users`,
-      tone: 'attention' as const
-    };
-  }
-
-  return {
-    title: 'Send pending invites and verify first login',
-    detail: 'Invite links can go out now. First-login evidence confirms users land in the expected workspace.',
-    href: `/admin/customers/${customer.id}/diagnostics`,
-    tone: 'info' as const
-  };
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
@@ -401,12 +220,11 @@ function inviteFailuresFromAudit(row: AuditRow): InviteFailureRow[] {
   });
 }
 
-function visibleRecordsFor(user: CustomerUser, totalItems: number, ownerCounts: Map<string, number>) {
-  if (user.role === 'owner') {
-    return totalItems;
-  }
-
-  return user.codes.reduce((sum, code) => sum + (ownerCounts.get(code) ?? 0), 0);
+function visibleRecordsFor(user: CustomerUser, items: ItemRow[]) {
+  if (user.role === 'owner') return items.length;
+  return items.filter(item => item.compliance_item_owner_codes.length
+    ? item.compliance_item_owner_codes.some(row => user.codes.includes(row.owner_code))
+    : item.owner_current && user.codes.includes(item.owner_current)).length;
 }
 
 export async function getAdminCustomerWorkspace(customerId: string): Promise<AdminCustomerWorkspace> {
@@ -420,11 +238,6 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
   const [
     customer,
     users,
-    companiesResult,
-    allItemsResult,
-    allOwnerCodesResult,
-    allMembershipsResult,
-    allInvitationsResult,
     itemsResult,
     ownerCodesResult,
     latestImportResult,
@@ -435,14 +248,9 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
   ] = await Promise.all([
     getCustomerDetail(customerId),
     getCustomerUsers(customerId),
-    admin.from('companies').select('id, name, updated_at').order('updated_at', { ascending: false }),
-    admin.from('compliance_items').select('id, company_id'),
-    admin.from('company_owner_codes').select('id, company_id, user_id, pending_email, handoff_exempt, handoff_exemption_reason, profiles!company_owner_codes_user_id_fkey(email)'),
-    admin.from('company_memberships').select('company_id, profiles(email)'),
-    admin.from('company_invitations').select('company_id, email, accepted_at'),
     admin
       .from('compliance_items')
-      .select('id, vessel_id, owner_current, item_name, period_label, status, recurrence_unit, start_working_on, expiration_date, source_sheet, source_row_number, updated_at')
+      .select('id, vessel_id, owner_current, compliance_item_owner_codes(owner_code), item_name, period_label, status, recurrence_unit, start_working_on, expiration_date, source_sheet, source_row_number, updated_at')
       .eq('company_id', customerId)
       .order('source_row_number', { ascending: true, nullsFirst: false }),
     admin
@@ -455,8 +263,7 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
       .select('id, sheet_name, workbook_name, record_count, vessel_count, owner_code_count, warning_count, issue_count, safe_create_count, safe_update_count, skipped_count, mode, status, detected_format, template_version, parser_version, applied_from_run_id, applied_run_id, applied_at, imported_by, created_at')
       .eq('company_id', customerId)
       .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+      .limit(10),
     admin
       .from('reminder_send_log')
       .select('id, recipient_email, status, failure_reason, scheduled_for, subject')
@@ -483,11 +290,6 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
   ]);
 
   const results = [
-    companiesResult,
-    allItemsResult,
-    allOwnerCodesResult,
-    allMembershipsResult,
-    allInvitationsResult,
     itemsResult,
     ownerCodesResult,
     latestImportResult,
@@ -501,7 +303,8 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
 
   const items = (itemsResult.data ?? []) as ItemRow[];
   const ownerCodes = (ownerCodesResult.data ?? []) as unknown as OwnerCodeRow[];
-  const latestRun = (latestImportResult.data ?? null) as ImportRunRow | null;
+  const history = (latestImportResult.data ?? []) as ImportRunRow[];
+  const latestRun = history[0] ?? null;
   const issueRunId = latestRun?.mode === 'apply'
     ? latestRun.applied_from_run_id ?? latestRun.id
     : latestRun?.id ?? null;
@@ -525,60 +328,9 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
   if (warningsResult.error) throw new Error(warningsResult.error.message);
   if (issuesResult.error) throw new Error(issuesResult.error.message);
 
-  const ownerCounts = itemCountsByOwner(items);
+  const ownerCounts = new Map(customer.ownerCodes.map(owner => [owner.code, owner.records]));
   const appAdminEmails = classification.appAdminEmails;
-  const allItems = (allItemsResult.data ?? []) as Array<{ id: string; company_id: string }>;
-  const allOwnerCodes = (allOwnerCodesResult.data ?? []) as Array<{
-    company_id: string;
-    user_id: string | null;
-    pending_email: string | null;
-    handoff_exempt: boolean;
-    handoff_exemption_reason: string | null;
-    profiles?: ProfileRelation | ProfileRelation[] | null;
-  }>;
-  const allMemberships = (allMembershipsResult.data ?? []) as unknown as MembershipIndexRow[];
-  const allInvitations = (allInvitationsResult.data ?? []) as InvitationIndexRow[];
-
-  const customerRows = (companiesResult.data ?? []).slice(0, 8).map((company) => {
-    const companyOwnerCodes = allOwnerCodes.filter((owner) => owner.company_id === company.id);
-    const usersForCompany = allMemberships.filter(
-      (membership) => membership.company_id === company.id && !appAdminEmails.has(profileEmail(membership))
-    ).length;
-    const pendingInvites = allInvitations.filter(
-      (invite) =>
-        invite.company_id === company.id &&
-        !invite.accepted_at &&
-        !appAdminEmails.has(normalizedEmail(invite.email))
-    ).length;
-    const mappedOwnerCodes = companyOwnerCodes.filter((owner) => {
-      const profile = relation(owner.profiles);
-      const mappedEmail = normalizedEmail(profile?.email ?? owner.pending_email);
-      if (mappedEmail && appAdminEmails.has(mappedEmail)) return false;
-      if (owner.handoff_exempt && owner.handoff_exemption_reason?.trim()) return true;
-      return Boolean(owner.user_id || owner.pending_email);
-    }).length;
-    const stage = stageForCounts({
-      id: company.id,
-      items: allItems.filter((item) => item.company_id === company.id).length,
-      ownerCodes: companyOwnerCodes.length,
-      mappedOwnerCodes,
-      users: usersForCompany,
-      pendingInvites
-    });
-
-    return {
-      id: company.id,
-      name: company.name,
-      state: stage.state,
-      tone: stage.tone,
-      nextAction: stage.nextAction,
-      nextHref: stage.nextHref,
-      users: usersForCompany + pendingInvites,
-      updatedAt: formatDateLabel(company.updated_at)
-    };
-  });
-
-  const ownerCodeRows = ownerCodes.map((owner) => {
+  const ownerCodeRows: AdminCustomerWorkspace['ownerCodeRows'] = ownerCodes.map((owner) => {
     const profile = relation(owner.profiles);
     return {
       id: owner.id,
@@ -600,11 +352,9 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
 
   return {
     customer,
-    nav: toAdminCustomerNavData(customer),
-    nextAction: nextActionFor(customer),
-    customerRows,
     importReview: {
       latestRun,
+      history,
       warnings: (warningsResult.data ?? []) as ImportWarningRow[],
       issues: (issuesResult.data ?? []) as ImportIssueRow[],
       metrics: {
@@ -634,12 +384,12 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
       firstLoginVerified: activeUsers.some((user) => Boolean(user.lastLoginAt)),
       statusChangeCount: statusHistoryResult.count ?? 0,
       auditRows,
-      visibilityRows: users.slice(0, 8).map((user) => ({
+      visibilityRows: users.map((user) => ({
         label: user.name ?? user.email ?? 'Customer user',
         email: user.email,
         role: user.role,
         codes: user.codes,
-        visibleRecords: visibleRecordsFor(user, items.length, ownerCounts),
+        visibleRecords: visibleRecordsFor(user, items),
         note: user.role === 'owner' ? 'Workspace owner sees all workspace items' : 'Derived from assigned owner codes'
       }))
     },

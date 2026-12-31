@@ -11,10 +11,12 @@ function keyId(userKey: string) {
 }
 
 export function UserBulkBar({
+  blocked,
   selectedUsers,
   onClear,
   onMessage
 }: {
+  blocked: string;
   selectedUsers: CustomerUser[];
   onClear: () => void;
   onMessage: (message: string) => void;
@@ -41,7 +43,7 @@ export function UserBulkBar({
     <div className="cd-bulk" role="region" aria-label="Bulk actions">
       <span><strong>{selectedUsers.length}</strong> selected</span>
       <div className="bulk-actions">
-        <button type="button" onClick={resend} disabled={pending}>
+        <button type="button" onClick={resend} title={blocked || undefined} disabled={pending || !!blocked}>
           <RefreshCw aria-hidden="true" /> Resend invite
         </button>
         <button type="button" onClick={() => onMessage('Coming soon.')}>Change role...</button>

@@ -1,13 +1,14 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { type ReactNode } from 'react';
-import { ArrowRight, CheckCircle2, ShieldAlert, UploadCloud } from 'lucide-react';
+import { CheckCircle2, ShieldAlert, UploadCloud } from 'lucide-react';
 import { applyComplianceWorkbookImport, importComplianceWorkbook } from '@/app/actions/imports';
 import { saveOwnerCodeMapping } from '@/app/actions/owner-codes';
 import { queueCompanyReminders } from '@/app/actions/reminders';
 import { ReferenceListsPanel } from '@/components/reference-lists/reference-lists-panel';
 import { getAdminCustomerWorkspace, type AdminCustomerWorkspace } from '@/lib/admin-customer-workspace';
-import { customerRoleLabel } from '@/lib/customer-detail';
+import { setupState } from '@/lib/admin/customer-readiness';
+import { customerRoleLabel, getCustomerDetail } from '@/lib/customer-detail';
 import { getReferenceLists, type ReferenceListsData } from '@/lib/reference-lists';
 import { setOwnerCodeExemption } from '../users/actions';
 
@@ -16,7 +17,7 @@ type CustomerSectionPageProps = {
   searchParams?: { message?: string };
 };
 
-const validSections = new Set(['overview', 'setup', 'import', 'lists', 'codes', 'diagnostics', 'danger']);
+const validSections = new Set(['overview', 'setup', 'settings', 'import', 'lists', 'codes', 'diagnostics', 'danger']);
 const sectionAliases: Record<string, string> = {
   workbook: 'import',
   reminders: 'diagnostics',
@@ -36,12 +37,12 @@ function statusChip(status: string) {
 }
 
 function SectionHeader({
-  eyebrow,
+
   title,
   description,
   action
 }: {
-  eyebrow: string;
+
   title: string;
   description: string;
   action?: ReactNode;
@@ -49,7 +50,7 @@ function SectionHeader({
   return (
     <header className="cd-tabhead">
       <div>
-        <p className="eyebrow">{eyebrow}</p>
+
         <h1>{title}</h1>
         <p className="desc">{description}</p>
       </div>
@@ -76,64 +77,20 @@ function Metric({
   );
 }
 
-function Overview({ workspace }: { workspace: AdminCustomerWorkspace }) {
-  const { customer, nextAction } = workspace;
-  const done = customer.gates.filter((gate) => gate.done).length;
-
-  return (
-    <>
-      <SectionHeader
-        eyebrow="Overview"
-        title="One screen for setup state and support risk"
-        description="The landing page tells FF Admin what is blocked, what is safe, and where to go next."
-        action={<Link className="cd-button primary" href={nextAction.href}>Continue setup <ArrowRight aria-hidden="true" /></Link>}
-      />
-      <section className="cd-body">
-        <section className={`cd-next-action ${nextAction.tone}`}>
-          <div>
-            <p className="eyebrow">Next action</p>
-            <h2>{nextAction.title}</h2>
-            <p>{nextAction.detail}</p>
-          </div>
-          <Link className="cd-button primary" href={nextAction.href}>Open step</Link>
-        </section>
-
-        <div className="cd-progress-strip">
-          {customer.gates.map((gate) => (
-            <article key={gate.id} className={`cd-gate-card ${gate.done ? 'done' : gate.current ? 'current' : ''}`}>
-              <span>{gate.label}</span>
-              <strong>{gate.detail}</strong>
-            </article>
-          ))}
-        </div>
-
-        <div className="cd-metric-grid">
-          <Metric label="Imported records" value={customer.itemCount} detail="Compliance items in this workspace" />
-          <Metric label="Owner codes" value={`${done}/${customer.gates.length}`} detail="Handoff gates passed" />
-          <Metric label="Users" value={customer.userCount} detail={`${customer.pendingInvitationCount} pending invite${customer.pendingInvitationCount === 1 ? '' : 's'}`} />
-          <Metric label="Support risk" value={workspace.diagnostics.failedReminderCount + workspace.diagnostics.expiredInviteCount} detail="Failed reminders + expired invites" />
-        </div>
-
-        <div className="cd-section-grid">
-          <section className="cd-panel">
-            <div className="cd-panel-head">
-              <h2>Customer workspaces</h2>
-              <Link className="cd-button" href="/admin#new-customer">New customer</Link>
-            </div>
-            <div className="cd-list">
-              <div className="cd-row head customer-row"><span>Customer</span><span>State</span><span>Next action</span><span>Users</span><span>Updated</span></div>
-              {workspace.customerRows.map((row) => (
-                <div className="cd-row customer-row" key={row.id}>
-                  <strong>{row.name}</strong>
-                  <span className={`cd-chip ${row.tone}`}>{row.state}</span>
-                  <Link href={row.nextHref}>{row.nextAction}</Link>
-                  <span>{row.users}</span>
-                  <span>{row.updatedAt}</span>
-                </div>
-              ))}
-            </div>
-          </section>
-
+function Settings({ workspace }: { workspace: AdminCustomerWorkspace }) {
+  const { customer } = workspace;
+  const base = `/admin/customers/${customer.id}`;
+  return <section className="cd-body">
+    <section className="cd-panel">
+      <h2>Company details</h2>
+      <p>{customer.timezone} · Created {formatDate(customer.createdAt)} · Updated {formatDate(customer.lastEditAt)}</p>
+      <small>Company ID {customer.id}</small>
+    </section>
+    <details className="cd-panel"><summary>Advanced settings</summary>
+      <p><Link href={base + '/diagnostics'}>Diagnostics and reminders</Link></p>
+      <p><Link href={base + '/diagnostics#queue-visibility'}>Check user access</Link></p>
+      <p><Link href={base + '/danger'}>Review workbook reset safeguards</Link></p>
+    </details>
           <section className="cd-panel">
             <div className="cd-panel-head">
               <h2>Recent activity</h2>
@@ -150,44 +107,7 @@ function Overview({ workspace }: { workspace: AdminCustomerWorkspace }) {
               ))}
             </div>
           </section>
-        </div>
-      </section>
-    </>
-  );
-}
-
-function Setup({ workspace }: { workspace: AdminCustomerWorkspace }) {
-  const { customer } = workspace;
-  const steps = [
-    { label: '1. Create workspace', status: 'ready', owner: 'FF Admin', action: 'Review overview', href: `/admin/customers/${customer.id}/overview`, done: true },
-    { label: '2. Import workbook', status: customer.gates[0]?.done ? 'ready' : 'attention', owner: 'FF Admin', action: 'Open import review', href: `/admin/customers/${customer.id}/import`, done: customer.gates[0]?.done },
-    { label: '3. Map owner codes', status: customer.gates[1]?.done ? 'ready' : 'attention', owner: 'FF Admin', action: 'Map missing codes', href: `/admin/customers/${customer.id}/codes`, done: customer.gates[1]?.done },
-    { label: '4. Invite users', status: customer.gates[2]?.done ? 'ready' : 'info', owner: 'FF Admin', action: 'Review staged users', href: `/admin/customers/${customer.id}/users`, done: customer.gates[2]?.done },
-    { label: '5. Verify first login', status: customer.gates[3]?.done ? 'ready' : 'attention', owner: 'FF Admin + customer', action: 'Check diagnostics', href: `/admin/customers/${customer.id}/diagnostics`, done: customer.gates[3]?.done }
-  ];
-
-  return (
-    <>
-      <SectionHeader
-        eyebrow="Setup"
-        title="Workflow-first onboarding"
-        description="Each step exposes only the controls FF Admin needs before customer handoff."
-      />
-      <section className="cd-body">
-        <div className="cd-list">
-          <div className="cd-row head setup-row"><span>Step</span><span>Status</span><span>Owner</span><span>Action</span></div>
-          {steps.map((step) => (
-            <div className="cd-row setup-row" key={step.label}>
-              <strong>{step.label}</strong>
-              <span className={`cd-chip ${statusChip(step.status)}`}>{step.done ? 'Done' : step.status === 'info' ? 'Staged' : 'Blocked'}</span>
-              <span>{step.owner}</span>
-              <Link href={step.href}>{step.action}</Link>
-            </div>
-          ))}
-        </div>
-      </section>
-    </>
-  );
+  </section>;
 }
 
 function issueValue(issue: AdminCustomerWorkspace['importReview']['issues'][number]) {
@@ -259,9 +179,8 @@ function ImportReview({
   return (
     <>
       <SectionHeader
-        eyebrow="Import review"
-        title="Make workbook risk visible before anyone logs in"
-        description="Dry run first, review structured issues, then apply only rows that v2 classified as safe."
+        title="Workbook"
+        description="Preview the workbook, review the results, then apply safe rows."
         action={
           <div className="cd-import-actions">
             <form action={importComplianceWorkbook} className="cd-inline-upload">
@@ -282,11 +201,12 @@ function ImportReview({
           </div>
         }
       />
+      {!latest && !customer.itemCount ? <p>Choose a workbook and run a preview. Nothing is imported until you apply the reviewed rows.</p> :
       <section className="cd-body">
         <div className="cd-metric-grid">
-          <Metric label={latest?.mode === 'dry_run' ? 'Rows parsed' : 'Rows imported'} value={importReview.metrics.importedRecords} detail={latest ? `From ${latest.sheet_name}` : 'No persisted import run yet'} />
+          <Metric label={latest?.mode === 'dry_run' ? 'Rows parsed' : 'Rows imported'} value={importReview.metrics.importedRecords} detail={latest ? `From ${latest.sheet_name}` : 'No import history'} />
           <Metric label="Safe rows" value={safeRows} detail={`${importReview.metrics.safeCreateCount} create · ${importReview.metrics.safeUpdateCount} update`} />
-          <Metric label="Issues" value={importReview.metrics.issueCount || importReview.issues.length} detail={latest ? `${importReview.metrics.skippedCount} rows held for review` : 'Dry run to classify issues'} />
+          <Metric label="Issues" value={importReview.metrics.issueCount || importReview.issues.length} detail={latest ? `${importReview.metrics.skippedCount} rows held for review` : 'Run a preview to check rows'} />
           <Metric label="Company-wide" value={importReview.metrics.companyWideCount} detail="Items without a vessel assignment" />
           <Metric label="Vessels found" value={importReview.metrics.vesselCount} detail="Active vessels in workspace" />
           <Metric label="Quarter periods" value={importReview.metrics.periodLabelCount} detail={importReview.metrics.periodLabels.length ? importReview.metrics.periodLabels.join(', ') : 'No Q1-Q4 labels imported'} />
@@ -302,16 +222,16 @@ function ImportReview({
               <div className="cd-audit-timeline">
                 <div className="cd-audit-item"><strong>{latest.workbook_name ?? 'Workbook file'}</strong><span>{latest.record_count} records · {latest.owner_code_count} owner codes · {latest.warning_count} warnings</span></div>
                 <div className="cd-audit-item"><strong>Run created</strong><span>{formatDate(latest.created_at)} · {latest.detected_format ?? 'legacy format'} · {latest.parser_version ?? 'legacy parser'}</span></div>
-                <div className="cd-audit-item"><strong>Re-import behavior</strong><span>v2 matches by template key plus period, prior source fingerprint, or conservative natural key. Row number is weak evidence only.</span></div>
+                <div className="cd-audit-item"><strong>Re-import behavior</strong><span>Review proposed additions and updates before applying the workbook.</span></div>
               </div>
             ) : (
-              <p className="muted">This workspace has imported data from before import v2. Upload a workbook to create a dry-run review before any apply.</p>
+              <p className="muted">Earlier import details are unavailable. Upload a workbook to preview changes.</p>
             )}
           </section>
 
           <section className="cd-panel">
             <div className="cd-panel-head">
-              <h2>Structured issues</h2>
+              <h2>Issues to review</h2>
               <span className="cd-chip attention">{importReview.issues.length || importReview.warnings.length}</span>
             </div>
             <form action={applyComplianceWorkbookImport} className="cd-list cd-import-resolution-list">
@@ -326,7 +246,7 @@ function ImportReview({
                   <ImportResolutionControls issue={issue} referenceLists={referenceLists} />
                 </div>
               )) : importReview.warnings.length === 0 ? (
-                <div className="cd-row warning-row"><strong>No persisted issues</strong><span>-</span><span className="cd-chip ready">Clear</span></div>
+                <div className="cd-row warning-row"><strong>No issues recorded</strong><span>-</span><span className="cd-chip ready">Clear</span></div>
               ) : importReview.warnings.map((warning) => (
                 <div className="cd-row warning-row" key={warning.id}>
                   <strong>{warning.issue}</strong>
@@ -342,7 +262,15 @@ function ImportReview({
             </form>
           </section>
         </div>
-      </section>
+        {importReview.history.length > 1 && (
+          <details className="cd-panel">
+            <summary>Recent import history</summary>
+            {importReview.history.map(run => <p key={run.id}>
+              {formatDate(run.created_at)} · {run.workbook_name} · {run.mode === 'dry_run' ? 'Preview' : 'Import'} · {run.status} · {run.record_count} rows
+            </p>)}
+          </details>
+        )}
+      </section>}
     </>
   );
 }
@@ -353,42 +281,48 @@ function OwnerCodes({ workspace }: { workspace: AdminCustomerWorkspace }) {
   return (
     <>
       <SectionHeader
-        eyebrow="Owner codes"
-        title="The bridge between workbook rows and customer queues"
-        description="FF Admin maps workbook owner codes to customer emails, or records an explicit exception."
+        title="Owner codes"
+        description="Enter a login email or record an exception for each code."
       />
       <section className="cd-body">
         <div className="cd-list cd-owner-code-list">
-          <div className="cd-row head owner-row"><span>Code</span><span>Records</span><span>Person</span><span>Login email</span><span>Status</span><span>Action</span></div>
+          {!workspace.ownerCodeRows.length && <p className="cd-panel">No owner codes found. Review the owner column in the workbook before adding users.</p>}
           {workspace.ownerCodeRows.map((owner) => (
-            <div className="cd-row owner-row owner-edit-row" key={owner.id}>
-              <strong>{owner.code}</strong>
-              <span>{owner.records}</span>
+            <div className="ff-mapping" key={owner.id}>
+              <div className="ff-code">
+                <strong>{owner.code}</strong>
+                <small>{owner.records} {owner.records === 1 ? 'record' : 'records'}</small>
+              </div>
+              <span className={`cd-chip ${statusChip(owner.status)}`}>
+                {owner.status === 'needs-email' ? 'Needs email' : owner.status === 'pending' ? 'Email saved' :
+                  owner.status === 'mapped' ? 'Mapped' : owner.status === 'exempt' ? 'Exempt' : 'Invalid email'}
+              </span>
               <form action={saveOwnerCodeMapping} className="cd-code-form">
                 <input type="hidden" name="companyId" value={customer.id} />
                 <input type="hidden" name="code" value={owner.code} />
                 <input type="hidden" name="redirectTo" value={`/admin/customers/${customer.id}/codes`} />
-                <input name="personName" defaultValue={owner.displayName ?? ''} placeholder="Person or desk" aria-label={`Person for ${owner.code}`} />
+                <input name="personName" defaultValue={owner.displayName ?? ''} placeholder="Person or desk (optional)" aria-label={`Person for ${owner.code}`} />
                 <input name="loginEmail" type="email" defaultValue={owner.loginEmail ?? ''} placeholder="name@customer.com" aria-label={`Login email for ${owner.code}`} />
                 <button className="cd-button" type="submit">Save</button>
               </form>
-              <span className={`cd-chip ${statusChip(owner.status)}`}>{owner.status.replaceAll('-', ' ')}</span>
-              <form action={setOwnerCodeExemption} className="cd-exempt-form">
-                <input type="hidden" name="customerId" value={customer.id} />
-                <input type="hidden" name="code" value={owner.code} />
-                {owner.handoffExempt ? (
-                  <>
-                    <input type="hidden" name="handoffExempt" value="false" />
-                    <button className="cd-button" type="submit">Clear exception</button>
-                  </>
-                ) : (
-                  <>
-                    <input type="hidden" name="handoffExempt" value="true" />
-                    <input name="reason" placeholder="Exception reason" aria-label={`Exception reason for ${owner.code}`} />
-                    <button className="cd-button" type="submit">Exempt</button>
-                  </>
-                )}
-              </form>
+              <details className="ff-exception" key={String(owner.handoffExempt)}>
+                <summary aria-label={`Exception for ${owner.code}`}>
+                  {owner.handoffExempt ? 'View exception' : 'Exception'}
+                </summary>
+                <form action={setOwnerCodeExemption} className="cd-exempt-form">
+                  <input type="hidden" name="customerId" value={customer.id} />
+                  <input type="hidden" name="code" value={owner.code} />
+                  <input type="hidden" name="handoffExempt" value={String(!owner.handoffExempt)} />
+                  {owner.handoffExempt ? (
+                    <span>{owner.handoffExemptionReason || 'No reason recorded'}</span>
+                  ) : (
+                    <input name="reason" required pattern=".*\S.*" placeholder={`Why is ${owner.code} exempt?`} aria-label={`Exception reason for ${owner.code}`} />
+                  )}
+                  <button className="cd-button" type="submit">
+                    {owner.handoffExempt ? 'Clear exception' : 'Save exception'}
+                  </button>
+                </form>
+              </details>
             </div>
           ))}
         </div>
@@ -411,8 +345,7 @@ function ReferenceLists({
   return (
     <>
       <SectionHeader
-        eyebrow="Reference lists"
-        title="Canonical agencies, vessels, contacts, and groups"
+        title="Reference lists"
         description="FF Admin can inspect and configure customer reference lists without becoming a customer workspace user."
       />
       <section className="cd-body">
@@ -433,8 +366,7 @@ function Diagnostics({ workspace }: { workspace: AdminCustomerWorkspace }) {
   return (
     <>
       <SectionHeader
-        eyebrow="Diagnostics"
-        title="Support without impersonating blindly"
+        title="Diagnostics and reminders"
         description="Inspect reminder delivery, access state, recent changes, and computed queue visibility."
         action={
           <form action={queueCompanyReminders}>
@@ -447,7 +379,7 @@ function Diagnostics({ workspace }: { workspace: AdminCustomerWorkspace }) {
         <div className="cd-metric-grid">
           <Metric label="Failed reminders" value={diagnostics.failedReminderCount} detail="From latest reminder log rows" />
           <Metric label="Pending invites" value={diagnostics.pendingInviteCount} detail={`${diagnostics.expiredInviteCount} expired`} />
-          <Metric label="Invite failures" value={diagnostics.inviteFailures.length} detail="Per-invitation handoff send errors" />
+          <Metric label="Invite failures" value={diagnostics.inviteFailures.length} detail="Delivery errors from group sends" />
           <Metric label="First login" value={diagnostics.firstLoginVerified ? 'Yes' : 'No'} detail="Derived from auth last sign-in" />
         </div>
 
@@ -490,7 +422,7 @@ function Diagnostics({ workspace }: { workspace: AdminCustomerWorkspace }) {
             <div className="cd-list">
               <div className="cd-row head visibility-row"><span>User</span><span>Role</span><span>Owner codes</span><span>Visible records</span></div>
               {diagnostics.visibilityRows.length === 0 ? (
-                <div className="cd-row visibility-row"><strong>No users staged</strong><span>-</span><span>-</span><span>0</span></div>
+                <div className="cd-row visibility-row"><strong>No users yet</strong><span>-</span><span>-</span><span>0</span></div>
               ) : diagnostics.visibilityRows.map((row) => (
                 <div className="cd-row visibility-row" key={`${row.email}-${row.label}`}>
                   <strong>{row.label}</strong>
@@ -513,8 +445,7 @@ function Danger({ workspace }: { workspace: AdminCustomerWorkspace }) {
   return (
     <>
       <SectionHeader
-        eyebrow="Danger zone"
-        title="Destructive actions are explicit and rare"
+        title="Workbook reset review"
         description="This implementation shows live preflight counts and guardrails only. It does not reset or delete customer data."
       />
       <section className="cd-body">
@@ -556,6 +487,10 @@ export default async function CustomerSectionPage({ params, searchParams }: Cust
   if (alias) redirect(`/admin/customers/${params.customerId}/${alias}`);
   if (!validSections.has(params.section)) notFound();
 
+  if (params.section === 'overview' || params.section === 'setup') {
+    const state = setupState(await getCustomerDetail(params.customerId));
+    redirect(state.href + (searchParams?.message ? '?message=' + encodeURIComponent(searchParams.message) : ''));
+  }
   const workspace = await getAdminCustomerWorkspace(params.customerId);
   const referenceLists = params.section === 'lists' || params.section === 'import'
     ? await getReferenceLists(params.customerId)
@@ -564,8 +499,8 @@ export default async function CustomerSectionPage({ params, searchParams }: Cust
   return (
     <>
       {searchParams?.message ? <div className="cd-inline-message" role="status">{searchParams.message}</div> : null}
-      {params.section === 'overview' ? <Overview workspace={workspace} /> : null}
-      {params.section === 'setup' ? <Setup workspace={workspace} /> : null}
+      {params.section === 'settings' && <Settings workspace={workspace} />}
+      {params.section === 'import' && <Link className="ff-sub" href={`/admin/customers/${params.customerId}/lists`}>Manage reference lists →</Link>}
       {params.section === 'import' && referenceLists ? <ImportReview workspace={workspace} referenceLists={referenceLists} /> : null}
       {params.section === 'lists' && referenceLists ? <ReferenceLists workspace={workspace} data={referenceLists} message={searchParams?.message} /> : null}
       {params.section === 'codes' ? <OwnerCodes workspace={workspace} /> : null}

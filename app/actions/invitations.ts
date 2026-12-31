@@ -1,5 +1,8 @@
 'use server';
 
+import { getCustomerDetail, getCustomerUsers } from '@/lib/customer-detail';
+import { setupState } from '@/lib/admin/customer-readiness';
+import { resendInvitation } from '@/app/admin/customers/[customerId]/users/actions';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { assertOwnerEmailMappable, isOwnerCodeEmailRejectedError } from '@/lib/app-admins';
@@ -83,10 +86,11 @@ function safeRedirectPath(value: FormDataEntryValue | null) {
   return '/admin';
 }
 
-function rejectionRedirectPath(path: string, message: string, hash?: string) {
+function accessResultPath(path: string, message: string, hash?: string) {
   const safePath = safeRedirectPath(path);
   const params = new URLSearchParams();
   params.set('message', message);
+  params.set('reset', String(Date.now()));
   return `${safePath}?${params.toString()}${hash ? `#${hash}` : ''}`;
 }
 
@@ -240,7 +244,7 @@ export async function createInvitation(formData: FormData) {
     await assertOwnerEmailMappable(email);
   } catch (error) {
     if (isOwnerCodeEmailRejectedError(error)) {
-      redirect(rejectionRedirectPath(redirectTo, ownerCodeRejectedMessage, redirectTo === '/admin' ? undefined : 'access'));
+      redirect(accessResultPath(redirectTo, ownerCodeRejectedMessage, redirectTo === '/admin' ? undefined : 'access'));
     }
 
     throw error;
@@ -251,12 +255,25 @@ export async function createInvitation(formData: FormData) {
     await assertNoActiveMembershipInAnotherCompany(supabaseAdmin, companyId, email);
   } catch (error) {
     if (error instanceof Error && error.message === crossCompanyMessage) {
-      redirect(rejectionRedirectPath(redirectTo, crossCompanyMessage, redirectTo === '/admin' ? undefined : 'access'));
+      redirect(accessResultPath(redirectTo, crossCompanyMessage, redirectTo === '/admin' ? undefined : 'access'));
     }
 
     throw error;
   }
 
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    redirect(accessResultPath(redirectTo, 'Enter a valid customer email address.'));
+  }
+  const customer = await getCustomerDetail(companyId, 'summary');
+  const { reason } = setupState(customer);
+  if (reason) redirect(accessResultPath(redirectTo, reason));
+  const users = await getCustomerUsers(companyId);
+  if (users.some(user => user.email?.toLowerCase() === email)) {
+    redirect(accessResultPath(redirectTo, 'This user already exists. Edit their access or resend their invitation.'));
+  }
+  if (ownerCodes.some(code => !customer.ownerCodes.some(owner => owner.code === code && (!owner.mappedEmail || owner.mappedEmail.toLowerCase() === email)))) {
+    redirect(accessResultPath(redirectTo, 'Review the selected codes in Owner codes first.'));
+  }
   const invitationPayload: {
     company_id: string;
     email: string;
@@ -276,15 +293,16 @@ export async function createInvitation(formData: FormData) {
     invitationPayload.display_name = displayName;
   }
 
-  const { error } = await supabaseAdmin
+  const { data: invitation, error } = await supabaseAdmin
     .from('company_invitations')
-    .upsert(invitationPayload, { onConflict: 'company_id,email' });
+    .insert(invitationPayload).select('id').single();
 
-  if (error) {
-    throw new Error(error.message);
+  if (error?.code === '23505') {
+    redirect(accessResultPath(redirectTo, 'An invitation already exists for this email. Review existing access.'));
   }
+  if (error) throw new Error(error.message);
 
-  const authUserStatus = await provisionAuthUser(email, supabaseAdmin);
+  await provisionAuthUser(email, supabaseAdmin);
   await assignPendingOwnerCodes(supabaseAdmin, companyId, email, ownerCodes);
 
   revalidatePath('/admin');
@@ -293,9 +311,14 @@ export async function createInvitation(formData: FormData) {
   revalidatePath(`/admin/customers/${companyId}/overview`);
   revalidatePath(`/admin/customers/${companyId}/codes`);
   revalidatePath(`/admin/customers/${companyId}/users`);
-  const message =
-    authUserStatus === 'created'
-      ? 'User added. They can request a login link when you are ready.'
-      : 'User access updated. Existing user can request a login link when you are ready.';
-  redirect(`${redirectTo}?message=${encodeURIComponent(message)}&accessFormReset=${Date.now()}#access`);
+  let message = 'User saved without email. They can request a login link.';
+  if (formData.get('intent') === 'send') {
+    try {
+      await resendInvitation(invitation.id);
+      message = 'User saved and invitation sent.';
+    } catch {
+      message = 'User saved. Invitation delivery could not be confirmed. Review access before resending.';
+    }
+  }
+  redirect(accessResultPath(redirectTo, message));
 }
