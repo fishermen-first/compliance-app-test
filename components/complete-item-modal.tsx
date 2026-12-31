@@ -1,5 +1,6 @@
 'use client';
 
+import { SaveForm } from '@/components/save-form';
 import { useRef, useState } from 'react';
 import { completeComplianceItem } from '@/app/actions/items';
 
@@ -21,7 +22,7 @@ export function CompleteItemModal({ itemId, itemName, itemPathPrefix, canEditCor
   return <>
     <button className="complete-trigger" type="button" onClick={() => dialog.current?.showModal()}><span>Complete</span><small>Choose next cycle</small></button>
     <dialog ref={dialog} className="workflow-dialog" aria-labelledby={`complete-heading-${itemId}`}>
-      <form action={completeComplianceItem}>
+      <SaveForm action={completeComplianceItem} success="Record completed.">
         <input type="hidden" name="itemId" value={itemId} />
         <input type="hidden" name="itemPathPrefix" value={itemPathPrefix} />
         <input type="hidden" name="createNext" value="on" />
@@ -40,8 +41,8 @@ export function CompleteItemModal({ itemId, itemName, itemPathPrefix, canEditCor
         {mode === 'automatic' ? <p className="form-note">Next start: {nextStartWorkingOn ?? 'Not set'} · Next expiration: {nextExpirationDate}</p> : null}
         {mode === 'dated' ? <div className="workflow-date-grid"><label>Next start<input name="nextStartWorkingOn" type="date" value={nextStart} onChange={(event) => setNextStart(event.target.value)} /></label><label>Next expiration<input name="nextExpirationDate" type="date" min={nextStart || undefined} defaultValue={nextExpirationDate ?? ''} required /></label></div> : null}
         <p className="form-note">Follow-ups carry over owners, standing instructions, recurring reminder rules, and recipients. One-off reminders stay with this completed record.</p>
-        <footer><button type="button" onClick={() => dialog.current?.close()}>Cancel</button><button className="workflow-primary" type="submit">Complete item</button></footer>
-      </form>
+        <footer><button type="button" onClick={() => dialog.current?.close()}>Cancel</button><button className="workflow-primary" type="submit">{mode === 'none' ? 'Complete only' : mode === 'undated' ? 'Complete and create undated follow-up' : 'Complete and create next cycle'}</button></footer>
+      </SaveForm>
     </dialog>
   </>;
 }

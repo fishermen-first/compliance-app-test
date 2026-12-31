@@ -1,3 +1,4 @@
+import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
 import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { StatusBadge } from '@/components/status-badge';
@@ -100,7 +101,7 @@ function planningSections(items: ComplianceItem[], today: string) {
 
 function PlanningRow({ item, ownerNames, today }: { today: string; item: ComplianceItem; ownerNames: Map<string, string> }) {
   return (
-    <Link className="planning-row" href={`/items/${item.id}`}>
+    <RecordLink className="planning-row" href={`/items/${item.id}`}>
       <span className="planning-owner-pill">{item.owner_current ? ownerNames.get(item.owner_current) ?? item.owner_current : 'Unassigned'}</span>
       <div className="planning-entity">
         <strong>{itemVessel(item)}</strong>
@@ -121,7 +122,7 @@ function PlanningRow({ item, ownerNames, today }: { today: string; item: Complia
         <small>{relativeDate(item.expiration_date, today)}</small>
       </div>
       <StatusBadge item={item} today={today} />
-    </Link>
+    </RecordLink>
   );
 }
 

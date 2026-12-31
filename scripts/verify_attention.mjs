@@ -134,6 +134,7 @@ test('personal badge does not impersonate admins or guess a workspace; failures 
 });
 
 const uiLoad = loader({
+  'next/navigation': { useRouter: () => ({}), usePathname: () => '/work', useSearchParams: () => new URLSearchParams('page=2') },
   'next/link': ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
   '@/app/actions/tasks': {},
   '@/app/actions/auth': {},
@@ -164,4 +165,149 @@ test('rendered sidebar explicitly labels personal count and links to Mine; team 
   assert.match(dashboard, /Team dashboard/);
   assert.match(dashboard, /sidebar badge always shows your personal work/);
   assert.match(dashboard, /How these counts relate/);
+});
+
+const navigation = load('@/lib/record-navigation');
+test('record pages clamp safely and column order matters even at default length', () => {
+  for (const invalid of [undefined, '-2', '1.5', 'Infinity', '2e1', ['9']]) {
+    assert.equal(navigation.recordPage(invalid, 20), 1);
+  }
+  assert.equal(navigation.recordPage('9', 12), 9);
+  assert.equal(navigation.recordPage('12', 3), 3);
+  const defaults = ['item', 'owner', 'status'];
+  assert.equal(navigation.columnParam(defaults, defaults), undefined);
+  assert.equal(navigation.columnParam(['item', 'status', 'owner'], defaults), 'item,status,owner');
+  assert.equal(navigation.columnParam(['item', 'status', 'itemNumber'], defaults), 'item,status,itemNumber');
+});
+
+test('record origins retain filters and anchors only on allowed workspace routes', () => {
+  for (const path of ['/', '/items', '/work', '/calendar', '/completed']) {
+    const href = path + '?page=9&q=two+words&columns=item%2Cnote#record-123';
+    assert.equal(navigation.recordOrigin(href).href, href);
+    assert.equal(navigation.recordOrigin(href).path, path);
+  }
+  for (const bad of ['//elsewhere', 'https://example.org', '/admin', '/items/../admin', '/%2Fother', '/\\other', ['/work']]) {
+    assert.equal(navigation.recordOrigin(bad).href, '/items');
+  }
+  const link = renderToStaticMarkup(React.createElement(uiLoad('@/components/record-link').RecordLink, { href: '/items/123' }));
+  assert.match(link, /from=%2Fwork%3Fpage%3D2%23record-123/);
+});
+
+async function renderRecords(rows, searchParams, role = 'owner') {
+  const Page = loader({
+    'next/navigation': { usePathname: () => '/items', useSearchParams: () => new URLSearchParams(searchParams) },
+    'next/link': ({ href, children }) => React.createElement('a', { href }, children),
+    '@/components/customer-sidebar': { CustomerSidebar: () => null },
+    '@/components/item-queue-controls': { ItemQueueControls: () => null },
+    '@/lib/customer-data': {
+      getCustomerContext: () => ({ membership: { role, company_id: 'company' }, user: {} }),
+      getCustomerItems: () => rows, itemVessel: () => 'Office',
+      getCompanyOwnerCodes: () => [{ code: 'ES', is_assigned_to_current_user: true }]
+    }
+  })('@/app/items/page').default;
+  return renderToStaticMarkup(await Page({ searchParams }));
+}
+
+test('records reach page 10 and retain query, sort and columns across page 9', async () => {
+  const rows = Array.from({ length: 95 }, (_, i) => item('Permit ' + i));
+  const html = await renderRecords(rows, { page: '9', q: 'Permit', sort: 'item', dir: 'desc', columns: 'item,note' });
+  assert.match(html, /Page 9 of 10/);
+  assert.match(html, /q=Permit&amp;sort=item&amp;dir=desc&amp;columns=item%2Cnote&amp;page=10">Next/);
+  assert.match(html, /page=8">Previous/);
+  assert.match(html, /Showing 81-90 of 95/);
+});
+
+test('dashboard links preserve scope and deadline results include deferred records without broadening access', async () => {
+  const rows = [item('Deferred', { expiration_date: '2000-01-01', snoozed_until: '2099-12-31' }),
+    item('Other', { expiration_date: '2000-01-01', owner_current: 'MA', owner_codes: ['MA'] }),
+    item('Due', { start_working_on: '2000-01-01', snoozed_until: '2099-12-31' })];
+  for (const scope of ['mine', 'all']) {
+    const html = renderToStaticMarkup(React.createElement(CombinedDashboard, {
+      ...props, fullQueue: false, showEveryone: scope === 'all', complianceItems: scope === 'all' ? rows : [rows[0], rows[2]]
+    }));
+    for (const card of ['due', 'overdue']) {
+      assert.ok(html.includes('/items?card=' + card + '&amp;scope=' + scope));
+      const result = await renderRecords(rows, { card, scope });
+      assert.ok(result.includes('/items/' + (card === 'due' ? 'Due' : 'Deferred') + '?'));
+      assert.equal(result.includes('/items/Other?'), card === 'overdue' && scope === 'all');
+    }
+    assert.ok(html.includes('/tasks?view=' + scope + '&amp;status=open&amp;due=overdue'));
+    assert.ok(html.includes('/tasks?view=' + scope + '&amp;status=open&amp;task=task#task-task'));
+  }
+  assert.doesNotMatch(await renderRecords(rows, { card: 'overdue', scope: 'all' }, 'office_user'), /items\/Other/);
+});
+
+test('reminder totals use scoped exact counts, hide restricted data and report failures', async () => {
+  async function render(role, fail = false) {
+    const client = {
+      auth: { getUser: () => ({ data: { user: { id: 'me' } } }) },
+      rpc: () => ({ data: false }),
+      from(table) {
+        let exact = false, company, statuses;
+        return {
+          select(_, options) { exact = options?.head && options.count === 'exact'; return this; },
+          eq(key, value) { if (key === 'company_id') company = value; return this; },
+          order() { return this; }, limit() { return this; },
+          single: () => ({ data: {} }),
+          maybeSingle: () => ({ data: { role, company_id: 'workspace' } }),
+          in(_, values) { statuses = values.join(','); return this; },
+          then(resolve) {
+            assert.equal(role, 'owner');
+            assert.equal(company, 'workspace');
+            resolve(exact ? { count: statuses === 'sent' ? 132 : 5, error: fail ? {} : null } : { data: [] });
+          }
+        };
+      }
+    };
+    const Page = loader({
+      '@/lib/supabase/server': { createClient: () => client },
+      '@/components/customer-sidebar': { CustomerSidebar: () => null },
+      '@/app/actions/reminders': {}
+    })('@/app/reminders/page').default;
+    return renderToStaticMarkup(await Page());
+  }
+  const owner = await render('owner');
+  assert.match(owner, /132/);
+  assert.match(owner, /All time/);
+  assert.match(owner, /up to 50/);
+  const restricted = await render('office_user');
+  assert.match(restricted, /owner access required/);
+  assert.doesNotMatch(restricted, /Reminder summary|Queue today|Reminder send log/);
+  const error = await render('owner', true);
+  assert.match(error, /role="alert"/);
+  assert.doesNotMatch(error, /Reminder summary|No reminders queued/);
+});
+
+test('task saves reject zero affected rows before reporting success or refreshing', async () => {
+  const refreshed = [];
+  let visible = false;
+  const client = {
+    auth: { getUser: async () => ({ data: { user: { id: 'me' } } }) },
+    from(table) {
+      const query = {
+        select: () => query, eq: () => query, is: () => query, limit: () => query,
+        maybeSingle: () => ({ data: { company_id: 'demo', role: 'office_user' } }),
+        update() { assert.equal(table, 'workspace_tasks'); return query; },
+        single: () => visible ? { data: { id: 'task' } } : { error: { message: 'No matching task' } }
+      };
+      return query;
+    }
+  };
+  const actions = loader({
+    '@/lib/supabase/server': { createClient: () => client },
+    'next/cache': { revalidatePath: (path) => refreshed.push(path) }
+  })('@/app/actions/tasks');
+  const data = new FormData();
+  data.set('taskId', 'task');
+  data.set('title', 'Permit review');
+  for (const save of [
+    actions.updateWorkspaceTask, actions.setWorkspaceTaskCompletion, actions.setWorkspaceTaskArchived,
+    actions.snoozeWorkspaceTaskReminder, actions.dismissWorkspaceTaskReminder
+  ]) {
+    await assert.rejects(save(data), /No matching task/);
+  }
+  assert.deepEqual(refreshed, []);
+  visible = true;
+  await actions.updateWorkspaceTask(data);
+  assert.ok(refreshed.includes('/tasks'));
 });

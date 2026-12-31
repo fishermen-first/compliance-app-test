@@ -159,7 +159,9 @@ export async function updateWorkspaceTask(formData: FormData) {
       reminder_at: reminderAt
     })
     .eq('id', taskId)
-    .eq('company_id', actor.membership.company_id);
+    .eq('company_id', actor.membership.company_id)
+    .select('id')
+    .single();
 
   if (error) throw new Error(error.message);
   refreshTasks();
@@ -175,7 +177,9 @@ export async function setWorkspaceTaskCompletion(formData: FormData) {
       ? { status: 'completed', completed_at: new Date().toISOString(), completed_by: actor.userId }
       : { status: 'open', completed_at: null, completed_by: null })
     .eq('id', taskId)
-    .eq('company_id', actor.membership.company_id);
+    .eq('company_id', actor.membership.company_id)
+    .select('id')
+    .single();
 
   if (error) throw new Error(error.message);
   refreshTasks();
@@ -191,7 +195,9 @@ export async function setWorkspaceTaskArchived(formData: FormData) {
       ? { archived_at: new Date().toISOString(), archived_by: actor.userId }
       : { archived_at: null, archived_by: null })
     .eq('id', taskId)
-    .eq('company_id', actor.membership.company_id);
+    .eq('company_id', actor.membership.company_id)
+    .select('id')
+    .single();
 
   if (error) throw new Error(error.message);
   refreshTasks();
@@ -206,7 +212,9 @@ export async function dismissWorkspaceTaskReminder(formData: FormData) {
     .eq('id', taskId)
     .eq('company_id', actor.membership.company_id)
     .eq('status', 'open')
-    .is('archived_at', null);
+    .is('archived_at', null)
+    .select('id')
+    .single();
   if (error) throw new Error(error.message);
   refreshTasks();
 }
@@ -221,7 +229,9 @@ export async function snoozeWorkspaceTaskReminder(formData: FormData) {
     .eq('id', taskId)
     .eq('company_id', actor.membership.company_id)
     .eq('status', 'open')
-    .is('archived_at', null);
+    .is('archived_at', null)
+    .select('id')
+    .single();
   if (error) throw new Error(error.message);
   refreshTasks();
 }

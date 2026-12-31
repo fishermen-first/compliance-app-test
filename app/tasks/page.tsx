@@ -1,3 +1,5 @@
+import { SaveForm } from '@/components/save-form';
+import { fetchAllRows } from '@/lib/fetch-all-rows';
 import Link from 'next/link';
 import { Archive, Bell, CalendarDays, Check, ChevronRight, Circle, Link2, ListTodo, Plus, UserRound } from 'lucide-react';
 import {
@@ -15,7 +17,7 @@ import { accessRoleLabel } from '@/lib/roles';
 import { formatTaskReminder, reminderInputValue, taskReminderIsDue } from '@/lib/task-reminders';
 
 type TaskPageProps = {
-  searchParams?: { view?: string; status?: string };
+  searchParams?: { task?: string; due?: string; view?: string; status?: string };
 };
 
 type WorkspaceTask = {
@@ -59,15 +61,17 @@ function taskDate(value: string | null) {
 }
 
 
-function taskHref(view: string, status: string) {
+function taskHref(view: string, status: string, overdue = false) {
   const params = new URLSearchParams();
+  if (overdue) params.set('due', 'overdue');
   if (view !== 'mine') params.set('view', view);
   if (status !== 'open') params.set('status', status);
   const query = params.toString();
   return query ? `/tasks?${query}` : '/tasks';
 }
 
-function TaskEditor({ task, members, complianceRecords, canManageAll, currentUserId, timeZone }: {
+function TaskEditor({ selected, task, members, complianceRecords, canManageAll, currentUserId, timeZone }: {
+  selected: boolean;
   task: WorkspaceTask;
   members: WorkspaceMember[];
   complianceRecords: ComplianceRecordOption[];
@@ -76,10 +80,10 @@ function TaskEditor({ task, members, complianceRecords, canManageAll, currentUse
   timeZone: string;
 }) {
   return (
-    <details className="task-details">
+    <details className="task-details" open={selected}>
       <summary aria-label={`Edit ${task.title}`}><ChevronRight aria-hidden="true" /></summary>
       <div className="task-detail-card">
-        <form action={updateWorkspaceTask} className="task-edit-form">
+        <SaveForm action={updateWorkspaceTask} success="Task updated." className="task-edit-form">
           <input type="hidden" name="taskId" value={task.id} />
           {!canManageAll ? <input type="hidden" name="assignedTo" value={currentUserId} /> : null}
           <label className="task-field task-title-field">
@@ -125,12 +129,12 @@ function TaskEditor({ task, members, complianceRecords, canManageAll, currentUse
           <div className="task-edit-actions">
             <button className="secondary-action" type="submit">Save changes</button>
           </div>
-        </form>
-        <form action={setWorkspaceTaskArchived}>
+        </SaveForm>
+        <SaveForm action={setWorkspaceTaskArchived}>
           <input type="hidden" name="taskId" value={task.id} />
           <input type="hidden" name="archive" value={task.archived_at ? 'false' : 'true'} />
           <button className="task-archive-button" type="submit"><Archive aria-hidden="true" />{task.archived_at ? 'Restore task' : 'Archive task'}</button>
-        </form>
+        </SaveForm>
       </div>
     </details>
   );
@@ -146,29 +150,30 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
 
   let query = (supabase as any)
     .from('workspace_tasks')
-    .select('id, title, details, assigned_to, status, priority, due_date, completed_at, archived_at, created_at, compliance_item_id, reminder_at, reminder_dismissed_at, compliance_items!workspace_tasks_compliance_item_id_fkey(id, item_name, status, vessels(name))')
+    .select('id, title, details, assigned_to, status, priority, due_date, completed_at, archived_at, created_at, compliance_item_id, reminder_at, reminder_dismissed_at, compliance_items!workspace_tasks_compliance_item_id_fkey(id, item_name, status, vessels(name))', { count: 'exact' })
     .eq('company_id', membership.company_id);
 
   if (view === 'mine') query = query.eq('assigned_to', user.id);
   if (status === 'archived') query = query.not('archived_at', 'is', null);
   else query = query.is('archived_at', null).eq('status', status);
 
-  const [{ data: taskRows, error: taskError }, memberResult, complianceItems] = await Promise.all([
-    query.order('due_date', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false }),
+  query = query.order('due_date', { ascending: true, nullsFirst: false }).order('created_at', { ascending: false }).order('id');
+  const [taskRows, memberResult, complianceItems] = await Promise.all([
+    fetchAllRows<WorkspaceTask>((from, to) => query.range(from, to)),
     canManageAll
       ? supabase.rpc('get_workspace_task_members', { target_company_id: membership.company_id })
       : Promise.resolve({ data: [{ user_id: user.id, full_name: profile?.full_name ?? null, email: profile?.email ?? user.email ?? null }], error: null }),
     getCustomerItems(membership.company_id)
   ]);
 
-  if (taskError) throw new Error(taskError.message);
   if (memberResult.error) throw new Error(memberResult.error.message);
 
-  const tasks = (taskRows ?? []) as WorkspaceTask[];
+  const overdueOnly = status === 'open' && searchParams?.due === 'overdue';
+  const tasks = overdueOnly ? taskRows.filter((task) => task.due_date && task.due_date < today) : taskRows;
   const members = (memberResult.data ?? []) as WorkspaceMember[];
   const membersById = new Map(members.map((member) => [member.user_id, member]));
-  const openCount = tasks.filter((task) => task.status === 'open' && !task.archived_at).length;
-  const overdueCount = tasks.filter((task) => task.status === 'open' && task.due_date && task.due_date < today && !task.archived_at).length;
+  const openCount = taskRows.filter((task) => task.status === 'open' && !task.archived_at).length;
+  const overdueCount = taskRows.filter((task) => task.status === 'open' && task.due_date && task.due_date < today && !task.archived_at).length;
   const timeZone = company?.timezone || 'America/Los_Angeles';
   const complianceRecords = complianceItems
     .filter((item) => !['complete', 'discontinued'].includes(item.status))
@@ -205,13 +210,14 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
                 <article className="task-reminder-alert" key={`reminder-${task.id}`}>
                   <div><strong>{task.title}</strong><span>Reminded {formatTaskReminder(task.reminder_at, timeZone)}</span></div>
                   <div>
-                    <form action={snoozeWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Snooze until tomorrow</button></form>
-                    <form action={dismissWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Dismiss</button></form>
+                    <SaveForm action={snoozeWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Snooze until tomorrow</button></SaveForm>
+                    <SaveForm action={dismissWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Dismiss</button></SaveForm>
                   </div>
                 </article>
               ))}
             </section>
           ) : null}
+          {overdueOnly && <p>Overdue tasks · <Link href={taskHref(view, status)}>Show all open tasks</Link></p>}
           <nav className="task-tabs" aria-label="Task views">
             <div>
               <Link className={status === 'open' ? 'active' : ''} href={taskHref(view, 'open')}>Open</Link>
@@ -220,8 +226,8 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
             </div>
             {canManageAll ? (
               <div className="task-scope-tabs">
-                <Link className={view === 'mine' ? 'active' : ''} href={taskHref('mine', status)}><UserRound aria-hidden="true" /> Mine</Link>
-                <Link className={view === 'all' ? 'active' : ''} href={taskHref('all', status)}><ListTodo aria-hidden="true" /> Everyone</Link>
+                <Link className={view === 'mine' ? 'active' : ''} href={taskHref('mine', status, overdueOnly)}><UserRound aria-hidden="true" /> Mine</Link>
+                <Link className={view === 'all' ? 'active' : ''} href={taskHref('all', status, overdueOnly)}><ListTodo aria-hidden="true" /> Everyone</Link>
               </div>
             ) : null}
           </nav>
@@ -229,7 +235,7 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
           {status === 'open' ? (
             <details className="task-quick-add">
               <summary><Plus aria-hidden="true" /><span>Add a task</span></summary>
-              <form action={createWorkspaceTask} className="task-add-form">
+              <SaveForm action={createWorkspaceTask} resetAfterSave success="Task created." className="task-add-form">
                 {!canManageAll ? <input type="hidden" name="assignedTo" value={user.id} /> : null}
                 <label className="task-field task-title-field">
                   <span>Task</span>
@@ -271,7 +277,7 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
                   </label>
                 ) : null}
                 <div className="task-add-actions"><button className="primary-action" type="submit">Add task</button></div>
-              </form>
+              </SaveForm>
             </details>
           ) : null}
 
@@ -279,20 +285,20 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
             {tasks.length === 0 ? (
               <div className="task-empty">
                 <span><Check aria-hidden="true" /></span>
-                <h2>{status === 'open' ? 'You’re all caught up' : `No ${status} tasks`}</h2>
-                <p>{status === 'open' ? 'Add a task when something new comes up.' : 'Tasks will appear here when their status changes.'}</p>
+                <h2>{overdueOnly ? 'No overdue tasks' : status === 'open' ? 'You’re all caught up' : `No ${status} tasks`}</h2>
+                <p>{overdueOnly ? 'Show all open tasks to see upcoming work.' : status === 'open' ? 'Add a task when something new comes up.' : 'Tasks will appear here when their status changes.'}</p>
               </div>
             ) : tasks.map((task) => {
               const overdue = task.status === 'open' && Boolean(task.due_date && task.due_date < today);
               return (
-                <article className={`task-row${task.status === 'completed' ? ' is-complete' : ''}`} key={task.id}>
-                  <form action={setWorkspaceTaskCompletion} className="task-check-form">
+                <article id={`task-${task.id}`} className={`task-row${task.status === 'completed' ? ' is-complete' : ''}`} key={task.id}>
+                  <SaveForm action={setWorkspaceTaskCompletion} className="task-check-form">
                     <input type="hidden" name="taskId" value={task.id} />
                     <input type="hidden" name="complete" value={task.status === 'completed' ? 'false' : 'true'} />
                     <button type="submit" aria-label={task.status === 'completed' ? `Reopen ${task.title}` : `Complete ${task.title}`}>
                       {task.status === 'completed' ? <Check aria-hidden="true" /> : <Circle aria-hidden="true" />}
                     </button>
-                  </form>
+                  </SaveForm>
                   <div className="task-row-main">
                     <strong>{task.title}</strong>
                     {task.details ? <p>{task.details}</p> : null}
@@ -304,7 +310,7 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
                       {task.compliance_items ? <Link className="task-record-link" href={`/items/${task.compliance_items.id}`}><Link2 aria-hidden="true" />{task.compliance_items.item_name} · {task.compliance_items.vessels?.name ?? 'Company-wide'}</Link> : null}
                     </div>
                   </div>
-                  <TaskEditor task={task} members={members} complianceRecords={complianceRecords} canManageAll={canManageAll} currentUserId={user.id} timeZone={timeZone} />
+                  <TaskEditor selected={searchParams?.task === task.id} task={task} members={members} complianceRecords={complianceRecords} canManageAll={canManageAll} currentUserId={user.id} timeZone={timeZone} />
                 </article>
               );
             })}

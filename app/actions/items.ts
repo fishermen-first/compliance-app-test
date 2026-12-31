@@ -315,7 +315,6 @@ export async function updateComplianceItemCore(formData: FormData) {
   revalidatePath('/completed');
   revalidatePath(`/items/${itemId}`);
   revalidatePath(itemDetailPath(formData, itemId));
-  redirect(itemDetailPath(formData, itemId));
 }
 
 export async function updateComplianceItemStatus(formData: FormData) {
@@ -358,7 +357,6 @@ export async function updateComplianceItemStatus(formData: FormData) {
   revalidatePath('/completed');
   revalidatePath(`/items/${itemId}`);
   revalidatePath(itemDetailPath(formData, itemId));
-  redirect(itemDetailPath(formData, itemId));
 }
 
 export async function completeComplianceItem(formData: FormData) {
@@ -388,11 +386,7 @@ export async function completeComplianceItem(formData: FormData) {
   revalidatePath(`/items/${itemId}`);
   revalidatePath(itemDetailPath(formData, itemId));
 
-  if (newItemId) {
-    redirect(`${itemDetailPath(formData, itemId)}?completed=1&nextItem=${encodeURIComponent(newItemId)}`);
-  }
-
-  redirect(itemDetailPath(formData, itemId));
+  return newItemId;
 }
 
 export async function saveComplianceItemReminders(formData: FormData) {
@@ -456,7 +450,6 @@ export async function saveComplianceItemReminders(formData: FormData) {
   revalidatePath(`/items/${itemId}`);
   revalidatePath(itemDetailPath(formData, itemId));
   revalidatePath('/reminders');
-  redirect(itemDetailPath(formData, itemId));
 }
 
 export async function setComplianceItemQueueState(formData: FormData) {
@@ -470,7 +463,4 @@ export async function setComplianceItemQueueState(formData: FormData) {
   });
   if (error) throw new Error(error.message);
   for (const path of ['/', '/work', '/items', '/calendar', '/completed', '/reminders', `/items/${itemId}`, itemDetailPath(formData, itemId)]) revalidatePath(path);
-  const returnTo = optionalString(formData, 'returnTo');
-  if (returnTo && /^(?:\/|\/work|\/items)(?:\?[^#]*)?$/.test(returnTo)) redirect(returnTo);
-  redirect(itemDetailPath(formData, itemId));
 }

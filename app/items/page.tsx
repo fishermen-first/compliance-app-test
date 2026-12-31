@@ -1,3 +1,6 @@
+import { columnParam, recordPage } from '@/lib/record-navigation';
+import { summarizeAttention } from '@/lib/attention';
+import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
 import { type ReactNode } from 'react';
 import { ChevronDown, Columns3, Plus } from 'lucide-react';
@@ -19,6 +22,8 @@ type ItemsPageProps = {
     sort?: string;
     dir?: string;
     columns?: string;
+    card?: string;
+    scope?: string;
     page?: string;
   };
 };
@@ -56,7 +61,7 @@ function selectedColumns(value?: string) {
 function itemsHref(searchParams: ItemsPageProps['searchParams'], updates: Record<string, string | null | undefined>) {
   const params = new URLSearchParams();
 
-  for (const key of ['q', 'view', 'status', 'owner', 'vessel', 'area', 'sort', 'dir', 'columns', 'page']) {
+  for (const key of ['q', 'view', 'status', 'owner', 'vessel', 'area', 'sort', 'dir', 'columns', 'card', 'scope', 'page']) {
     const value = Object.prototype.hasOwnProperty.call(updates, key) ? updates[key] : searchParams?.[key as keyof NonNullable<ItemsPageProps['searchParams']>];
     if (value) params.set(key, value);
   }
@@ -130,7 +135,7 @@ function ColumnChooser({ searchParams, visibleColumns }: { searchParams: ItemsPa
             ? visibleColumns.filter((key) => key !== column.key)
             : [...visibleColumns, column.key];
           const safeColumns = nextColumns.length > 0 ? nextColumns : visibleColumns;
-          const value = safeColumns.length === defaultColumns.length ? undefined : safeColumns.join(',');
+          const value = columnParam(safeColumns, defaultColumns);
 
           return (
             <Link className={visibleColumns.includes(column.key) ? 'active' : ''} href={itemsHref(searchParams, { columns: value, page: undefined })} key={column.key} scroll={false}>
@@ -157,12 +162,12 @@ function ItemCell({ item, column, today }: { item: ComplianceItem; column: Colum
   if (column === 'item') {
     return (
       <td data-column="item">
-        <Link className="item-link" href={`/items/${item.id}`}>
+        <RecordLink className="item-link" href={`/items/${item.id}`}>
           <span>{item.item_name}</span>
           <small className="subline">{item.compliance_area ?? 'Other'}</small>
           {itemIsSnoozed(item, today) ? <small className="subline">Snoozed until {formatDate(item.snoozed_until ?? null)}</small> : null}
           {item.archived_at ? <small className="subline">Archived · {item.archive_reason}</small> : null}
-        </Link>
+        </RecordLink>
       </td>
     );
   }
@@ -191,9 +196,16 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
   const dir = searchParams?.dir === 'desc' ? 'desc' : 'asc';
   const visibleColumns = selectedColumns(searchParams?.columns);
   const q = (searchParams?.q ?? '').trim().toLowerCase();
-  const currentPage = Math.max(1, Number(searchParams?.page ?? 1) || 1);
+  const card = searchParams?.card;
+  const everyone = searchParams?.scope === 'all' && ['owner', 'office_admin'].includes(membership.role);
+  let records = allItems;
+  if (card === 'overdue' || card === 'due') {
+    const scoped = everyone ? allItems : allItems.filter((item) => itemHasAnyOwnerCode(item, mappedCodes));
+    const summary = summarizeAttention(scoped, [], today);
+    records = card === 'overdue' ? summary.overdueCompliance : summary.dueSoonCompliance;
+  }
 
-  const filteredItems = sortItems(allItems.filter((item) => {
+  const filteredItems = sortItems(records.filter((item) => {
     if (view === 'archived' ? !item.archived_at : Boolean(item.archived_at)) return false;
     if (view === 'snoozed' && !itemIsSnoozed(item, today)) return false;
     if (view === 'awaiting' && !item.awaiting_schedule) return false;
@@ -207,7 +219,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
   }), sort, dir, today);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
-  const page = Math.min(currentPage, totalPages);
+  const page = recordPage(searchParams?.page, totalPages);
   const startIndex = (page - 1) * pageSize;
   const pagedItems = filteredItems.slice(startIndex, startIndex + pageSize);
   const showingStart = filteredItems.length === 0 ? 0 : startIndex + 1;
@@ -230,25 +242,26 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
         <header className="list-header">
           <div>
             <p className="eyebrow">Records</p>
-            <h1>All items</h1>
+            <h1>Compliance records</h1>
             <p>Every record in the workspace - current, upcoming, complete, and discontinued.</p>
           </div>
           <div className="header-action-row">
             <form action="/items" className="search-form">
-              {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
+              {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns', 'card', 'scope'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
               <input name="q" defaultValue={searchParams?.q ?? ''} aria-label="Search compliance records" placeholder="All words, any order" />
               <button className="secondary-action" type="submit">Search</button>
             </form>
             {canCreateItems ? (
               <Link className="primary-action" href="/items/new">
                 <Plus aria-hidden="true" />
-                <span>New item</span>
+                <span>New compliance record</span>
               </Link>
             ) : null}
           </div>
         </header>
 
-        <nav className="work-scope" aria-label="Record view">{[['all', 'All records'], ['snoozed', 'Snoozed'], ['awaiting', 'Awaiting schedule'], ['archived', 'Archived']].map(([value, label]) => <Link key={value} className={view === value ? 'active' : ''} href={itemsHref(searchParams, { view: value === 'all' ? undefined : value, page: undefined })}>{label}</Link>)}</nav>
+        {records !== allItems && <p>{card === 'due' ? 'Due soon' : 'Overdue compliance'} · {everyone ? 'Everyone' : 'Mine'} · Includes snoozed records. <Link href={itemsHref(searchParams, { card: undefined, scope: undefined, page: undefined })}>Clear dashboard filter</Link></p>}
+        <nav className="work-scope" aria-label="Record view">{[['all', 'All records'], ['snoozed', 'Snoozed'], ['awaiting', 'Awaiting schedule'], ['archived', 'Archived']].map(([value, label]) => <Link key={value} className={view === value ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: value === 'all' ? undefined : value, page: undefined })}>{label}</Link>)}</nav>
         <section className="panel queue-filter-panel" aria-label="Item filters">
           <div className="queue-tools">
             <div className="filter-chip-bar">
@@ -266,7 +279,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
               </FilterMenu>
             </div>
             <div className="table-tools">
-              {(searchParams?.q || searchParams?.owner || searchParams?.vessel || searchParams?.status) ? <Link className="secondary-link" href="/items" scroll={false}>Clear filters</Link> : null}
+              {(searchParams?.q || searchParams?.owner || searchParams?.vessel || searchParams?.status) ? <Link className="secondary-link" href={itemsHref(searchParams, { q: undefined, owner: undefined, vessel: undefined, status: undefined, page: undefined })} scroll={false}>Clear filters</Link> : null}
               <ColumnChooser searchParams={searchParams} visibleColumns={visibleColumns} />
             </div>
           </div>
@@ -312,13 +325,11 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
           </div>
           <div className="tbl-foot">
             <span>Showing {showingStart}-{showingEnd} of {filteredItems.length}</span>
-            <div className="pagination-links">
-              {Array.from({ length: totalPages }, (_, index) => index + 1).slice(0, 8).map((pageNumber) => (
-                <Link className={`page-link${pageNumber === page ? ' active' : ''}`} href={itemsHref(searchParams, { page: pageNumber === 1 ? undefined : String(pageNumber) })} key={pageNumber} scroll={false}>
-                  {pageNumber}
-                </Link>
-              ))}
-            </div>
+            <nav className="pagination-links" aria-label="Record pages">
+              {page > 1 && <Link href={itemsHref(searchParams, { page: String(page - 1) })}>Previous</Link>}
+              <span>Page {page} of {totalPages}</span>
+              {page < totalPages && <Link href={itemsHref(searchParams, { page: String(page + 1) })}>Next</Link>}
+            </nav>
           </div>
         </section>
       </main>

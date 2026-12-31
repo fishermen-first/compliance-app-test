@@ -1,3 +1,4 @@
+import { SaveForm } from '@/components/save-form';
 import { ItemQueueControls } from '@/components/item-queue-controls';
 import Link from 'next/link';
 import { updateComplianceItemStatus } from '@/app/actions/items';
@@ -272,7 +273,7 @@ export function ComplianceItemDetail({
     { label: 'Due', copy: 'Office work can start.' },
     { label: 'In progress', copy: 'Renewal or filing is underway.' },
     { label: 'Submitted', copy: item.agency_type ? 'Waiting on outside confirmation.' : 'Skipped - internal item.' },
-    { label: 'Complete', copy: 'Evidence saved and rolled forward.' }
+    { label: 'Complete', copy: 'Completion recorded.' }
   ];
 
   return (
@@ -333,10 +334,10 @@ export function ComplianceItemDetail({
                 <h2>Status and note</h2>
               </div>
               {canUpdateStatus ? (
-                <form action={updateComplianceItemStatus} id={statusFormId}>
+                <SaveForm action={updateComplianceItemStatus} resetAfterSave success="Status and note saved." id={statusFormId}>
                   <input type="hidden" name="itemId" value={item.id} />
                   <input type="hidden" name="itemPathPrefix" value={itemPathPrefix} />
-                </form>
+                </SaveForm>
               ) : null}
               <div className="stbtns">
                 {canUpdateStatus ? (
@@ -355,6 +356,7 @@ export function ComplianceItemDetail({
                 ) : null}
                 {canCompleteNow ? (
                   <CompleteItemModal
+                    key={JSON.stringify(nextDates)}
                     itemId={item.id}
                     itemName={item.item_name}
                     itemPathPrefix={itemPathPrefix}

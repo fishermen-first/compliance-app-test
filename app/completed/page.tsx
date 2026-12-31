@@ -1,3 +1,4 @@
+import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { Download } from 'lucide-react';
@@ -186,7 +187,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
                   const history = historyByItem.get(item.id);
                   return (
                     <tr key={item.id}>
-                      <td><Link className="item-link" href={`/items/${item.id}`}>{item.item_name}</Link>{item.archived_at ? <small className="workflow-row-note">Archived · {item.archive_reason}</small> : null}</td>
+                      <td><RecordLink className="item-link" href={`/items/${item.id}`}>{item.item_name}</RecordLink>{item.archived_at ? <small className="workflow-row-note">Archived · {item.archive_reason}</small> : null}</td>
                       <td>{itemVessel(item)}</td>
                       <td><span className="own-chip">{assignedTo(item)}</span></td>
                       <td>{formatDate(item.completed_at)}</td>

@@ -1,3 +1,5 @@
+import { SaveForm } from '@/components/save-form';
+import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
 import { ItemQueueControls } from '@/components/item-queue-controls';
 import { AlertTriangle, Bell, CalendarDays, Check, ChevronRight, Circle, ClipboardCheck, Clock3, Link2, ListTodo, ShieldAlert, UserRound } from 'lucide-react';
@@ -96,6 +98,9 @@ export function CombinedDashboard({
     return workFilterHref({ owner: showEveryone ? 'all' : 'mine', view: queueView, q: query, status }, updates);
   }
   const { openTasks, complianceWork, overdueCompliance, dueSoonCompliance, total, deferredCardCount, additionalWorkCount } = summarizeAttention(complianceItems, tasks, today);
+  const scope = showEveryone ? 'all' : 'mine';
+  const tasksHref = `/tasks?view=${scope}&status=open`;
+  const taskHref = (id: string) => `${tasksHref}&task=${id}#task-${id}`;
   const overdueTasks = openTasks.filter((task) => (daysUntil(task.due_date, today) ?? 0) < 0);
   const dueReminders = openTasks.filter((task) => task.assigned_to === currentUserId && taskReminderIsDue(task));
   const membersById = new Map(members.map((member) => [member.user_id, member]));
@@ -112,7 +117,7 @@ export function CombinedDashboard({
   const upcoming = [
     ...openTasks.flatMap((task) => {
       const days = daysUntil(task.due_date, today);
-      return days !== null && days > 0 && days <= 30 ? [{ kind: 'task' as const, date: task.due_date!, title: task.title }] : [];
+      return days !== null && days > 0 && days <= 30 ? [{ kind: 'task' as const, date: task.due_date!, title: task.title, id: task.id }] : [];
     }),
     ...complianceItems.filter((item) => !item.archived_at && !item.awaiting_schedule && !['complete', 'discontinued'].includes(item.status)).flatMap((item) => {
       const candidates = [item.start_working_on, item.expiration_date].filter(Boolean) as string[];
@@ -140,10 +145,10 @@ export function CombinedDashboard({
       </header>
 
       {!fullQueue ? <section className="cdash-stats" aria-label="Work summary">
-        <article><span className="danger"><ShieldAlert aria-hidden="true" /></span><div><small>Overdue compliance</small><strong>{overdueCompliance.length}</strong><p>Past expiration</p></div></article>
-        <article><span className="warning"><Clock3 aria-hidden="true" /></span><div><small>Due soon</small><strong>{dueSoonCompliance.length}</strong><p>Compliance</p></div></article>
-        <article><span className="neutral"><ListTodo aria-hidden="true" /></span><div><small>Open tasks</small><strong>{openTasks.length}</strong><p>{showEveryone ? 'Across the team' : 'Assigned to you'}</p></div></article>
-        <article><span className="danger"><AlertTriangle aria-hidden="true" /></span><div><small>Overdue tasks</small><strong>{overdueTasks.length}</strong><p>Past due date</p></div></article>
+        <article><span className="danger"><ShieldAlert aria-hidden="true" /></span><div><small><Link href={`/items?card=overdue&scope=${scope}`}>Overdue compliance</Link></small><strong>{overdueCompliance.length}</strong><p>Past expiration</p></div></article>
+        <article><span className="warning"><Clock3 aria-hidden="true" /></span><div><small><Link href={`/items?card=due&scope=${scope}`}>Due soon</Link></small><strong>{dueSoonCompliance.length}</strong><p>Compliance</p></div></article>
+        <article><span className="neutral"><ListTodo aria-hidden="true" /></span><div><small><Link href={tasksHref}>Open tasks</Link></small><strong>{openTasks.length}</strong><p>{showEveryone ? 'Across the team' : 'Assigned to you'}</p></div></article>
+        <article><span className="danger"><AlertTriangle aria-hidden="true" /></span><div><small><Link href={`${tasksHref}&due=overdue`}>Overdue tasks</Link></small><strong>{overdueTasks.length}</strong><p>Past due date</p></div></article>
       </section> : null}
 
       {!fullQueue ? <details className="attention-explanation">
@@ -154,9 +159,9 @@ export function CombinedDashboard({
 
       {dueReminders.length > 0 && !fullQueue ? (
         <section className="cdash-card cdash-reminders" aria-labelledby="dashboard-task-reminders">
-          <div className="cdash-card-head"><div><h2 id="dashboard-task-reminders"><Bell aria-hidden="true" /> Task reminders</h2><p>{dueReminders.length} reminder{dueReminders.length === 1 ? '' : 's'} need your attention</p></div><Link href="/tasks">View tasks <ChevronRight aria-hidden="true" /></Link></div>
+          <div className="cdash-card-head"><div><h2 id="dashboard-task-reminders"><Bell aria-hidden="true" /> Task reminders</h2><p>{dueReminders.length} reminder{dueReminders.length === 1 ? '' : 's'} need your attention</p></div><Link href={tasksHref}>View tasks <ChevronRight aria-hidden="true" /></Link></div>
           <div className="cdash-reminder-list">
-            {dueReminders.map((task) => <article key={`dashboard-reminder-${task.id}`}><div><strong>{task.title}</strong><span>Reminded {formatTaskReminder(task.reminder_at, timeZone)}</span></div><div><form action={snoozeWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Snooze</button></form><form action={dismissWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Dismiss</button></form></div></article>)}
+            {dueReminders.map((task) => <article key={`dashboard-reminder-${task.id}`}><div><strong><Link href={taskHref(task.id)}>{task.title}</Link></strong><span>Reminded {formatTaskReminder(task.reminder_at, timeZone)}</span></div><div><SaveForm action={snoozeWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Snooze</button></SaveForm><SaveForm action={dismissWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Dismiss</button></SaveForm></div></article>)}
           </div>
         </section>
       ) : null}
@@ -185,13 +190,13 @@ export function CombinedDashboard({
         <div className="cdash-work-list">
           {attention.length ? attention.map((entry) => entry.kind === 'task' ? (
             <article className="cdash-work-row" key={`task-${entry.task.id}`}>
-              <form action={setWorkspaceTaskCompletion}>
+              <SaveForm action={setWorkspaceTaskCompletion}>
                 <input type="hidden" name="taskId" value={entry.task.id} /><input type="hidden" name="complete" value="true" />
                 <button className="cdash-check" type="submit" aria-label={`Complete ${entry.task.title}`}><Circle aria-hidden="true" /><Check aria-hidden="true" /></button>
-              </form>
-              <div><span className="cdash-type task">Task</span><h3>{entry.task.title}</h3><p>{dateMeta(entry.task.due_date, 'Due', today)} · {personLabel(membersById.get(entry.task.assigned_to))}{entry.task.compliance_items ? <> · <Link className="cdash-record-link" href={`/items/${entry.task.compliance_items.id}`}><Link2 aria-hidden="true" />{entry.task.compliance_items.item_name}</Link></> : null}</p></div>
+              </SaveForm>
+              <div><span className="cdash-type task">Task</span><h3><Link href={taskHref(entry.task.id)}>{entry.task.title}</Link></h3><p>{dateMeta(entry.task.due_date, 'Due', today)} · {personLabel(membersById.get(entry.task.assigned_to))}{entry.task.compliance_items ? <> · <RecordLink id={`linked-${entry.task.id}`} className="cdash-record-link" href={`/items/${entry.task.compliance_items.id}`}><Link2 aria-hidden="true" />{entry.task.compliance_items.item_name}</RecordLink></> : null}</p></div>
               {entry.task.priority === 'high' ? <span className="cdash-priority">High priority</span> : null}
-              <Link className="cdash-row-link" href="/tasks" aria-label={`Open task ${entry.task.title}`}><ChevronRight aria-hidden="true" /></Link>
+              <Link className="cdash-row-link" href={taskHref(entry.task.id)} aria-label={`Open task ${entry.task.title}`}><ChevronRight aria-hidden="true" /></Link>
             </article>
           ) : (
             <article className="cdash-work-row" key={`compliance-${entry.item.id}`}>
@@ -200,7 +205,7 @@ export function CombinedDashboard({
               <div className="workflow-row-actions"><span className={`cdash-state ${itemIsOverdue(entry.item, today) ? 'overdue' : ''}`}>{entry.item.archived_at ? 'Archived' : itemIsOverdue(entry.item, today) ? 'Overdue' : displayState(entry.item, today)}</span>
                 {canManage.has(entry.item.id) ? <ItemQueueControls returnTo={fullQueue ? workHref({ page: String(currentPage) }) : showEveryone ? '/?owner=all' : '/?owner=mine'} itemId={entry.item.id} itemName={entry.item.item_name} archivedAt={entry.item.archived_at} snoozedUntil={entry.item.snoozed_until} snoozeReason={entry.item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(entry.item.status)} today={today} /> : null}
               </div>
-              <Link className="cdash-row-link" href={`/items/${entry.item.id}`} aria-label={`Open compliance record ${entry.item.item_name}`}><ChevronRight aria-hidden="true" /></Link>
+              <RecordLink className="cdash-row-link" href={`/items/${entry.item.id}`} aria-label={`Open compliance record ${entry.item.item_name}`}><ChevronRight aria-hidden="true" /></RecordLink>
             </article>
           )) : <div className="cdash-empty"><Check aria-hidden="true" /><strong>{fullQueue ? 'No work in this view' : 'You’re all caught up'}</strong><p>{fullQueue ? 'Try another view or search.' : 'No tasks or compliance records need attention.'}</p></div>}
         </div>
@@ -211,13 +216,13 @@ export function CombinedDashboard({
         <section className="cdash-card" aria-labelledby="coming-up">
           <div className="cdash-card-head"><div><h2 id="coming-up">Coming up</h2><p>Next 30 days</p></div><Link href="/calendar">View schedule <ChevronRight aria-hidden="true" /></Link></div>
           <div className="cdash-upcoming">
-            {upcoming.length ? upcoming.map((entry, index) => <article key={`${entry.kind}-${entry.title}-${entry.date}-${index}`}><time dateTime={entry.date}><strong>{shortDate(entry.date).split(' ')[1]}</strong><span>{shortDate(entry.date).split(' ')[0]}</span></time><span className={`cdash-type ${entry.kind}`}>{entry.kind}</span><div><h3>{entry.title}</h3><p>{dateMeta(entry.date, 'Due', today)}</p></div></article>) : <div className="cdash-empty compact"><CalendarDays aria-hidden="true" /><p>Nothing scheduled in the next 30 days.</p></div>}
+            {upcoming.length ? upcoming.map((entry, index) => <article key={`${entry.kind}-${entry.title}-${entry.date}-${index}`}><time dateTime={entry.date}><strong>{shortDate(entry.date).split(' ')[1]}</strong><span>{shortDate(entry.date).split(' ')[0]}</span></time><span className={`cdash-type ${entry.kind}`}>{entry.kind}</span><div><h3>{entry.kind === 'task' ? <Link href={taskHref(entry.id)}>{entry.title}</Link> : entry.title}</h3><p>{dateMeta(entry.date, 'Due', today)}</p></div></article>) : <div className="cdash-empty compact"><CalendarDays aria-hidden="true" /><p>Nothing scheduled in the next 30 days.</p></div>}
           </div>
         </section>
 
         <section className="cdash-card cdash-quick-add" aria-labelledby="quick-add-task">
           <div className="cdash-card-head"><div><h2 id="quick-add-task">Quick add task</h2><p>Add a to-do without leaving your dashboard</p></div></div>
-          <form action={createWorkspaceTask}>
+          <SaveForm action={createWorkspaceTask} resetAfterSave success="Task created.">
             {!canViewEveryone ? <input type="hidden" name="assignedTo" value={currentUserId} /> : null}
             <label><span>Task</span><input name="title" maxLength={240} placeholder="What needs to get done?" required /></label>
             <div className="cdash-form-row">
@@ -226,11 +231,11 @@ export function CombinedDashboard({
             </div>
             {canViewEveryone ? <label><span>Assigned to</span><select name="assignedTo" defaultValue={currentUserId}>{members.map((member) => <option value={member.user_id} key={member.user_id}>{personLabel(member)}</option>)}</select></label> : null}
             <button type="submit">Add task</button>
-          </form>
+          </SaveForm>
         </section>
       </div> : null}
 
-      <nav className="cdash-links" id="dashboard-links" aria-label="All work links"><Link href="/tasks"><ListTodo aria-hidden="true" /> View all tasks <ChevronRight aria-hidden="true" /></Link><Link href="/items"><ClipboardCheck aria-hidden="true" /> View all compliance records <ChevronRight aria-hidden="true" /></Link></nav>
+      <nav className="cdash-links" id="dashboard-links" aria-label="All work links"><Link href={tasksHref}><ListTodo aria-hidden="true" /> View all tasks <ChevronRight aria-hidden="true" /></Link><Link href="/items"><ClipboardCheck aria-hidden="true" /> View all compliance records <ChevronRight aria-hidden="true" /></Link></nav>
     </main>
   );
 }

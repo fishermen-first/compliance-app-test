@@ -1,5 +1,6 @@
 'use client';
 
+import { SaveForm } from '@/components/save-form';
 import { useMemo, useState } from 'react';
 import { CalendarPlus, Pencil, X } from 'lucide-react';
 import { saveComplianceItemReminders } from '@/app/actions/items';
@@ -221,21 +222,7 @@ function ScheduleTag({ entry }: { entry: ScheduleEntryWithStatus }) {
   return <span className={`schedule-tag is-${entry.status}`}>{label}</span>;
 }
 
-export function ReminderScheduleDrawer({
-  itemId,
-  itemName,
-  itemPathPrefix,
-  itemVesselName,
-  ownerCode,
-  startWorkingOn,
-  expirationDate,
-  instructions,
-  reminderRules,
-  additionalRecipients,
-  referenceContacts,
-  referenceContactGroups,
-  today
-}: {
+type ScheduleProps = {
   itemId: string;
   itemName: string;
   itemPathPrefix: string;
@@ -249,8 +236,37 @@ export function ReminderScheduleDrawer({
   referenceContacts: ReferenceContactOption[];
   referenceContactGroups: ReferenceContactGroupOption[];
   today: string;
-}) {
+};
+
+export function ReminderScheduleDrawer(props: ScheduleProps) {
   const [isOpen, setIsOpen] = useState(false);
+  return <>
+    <button className="rem-edit-btn" type="button" onClick={() => setIsOpen(true)}>
+      <Pencil aria-hidden="true" />
+      Edit schedule
+    </button>
+    {isOpen && <ScheduleEditor {...props} close={() => setIsOpen(false)} />}
+  </>;
+}
+
+// Mount a fresh draft from the saved rules each time the drawer opens.
+function ScheduleEditor({
+  close,
+  itemId,
+  itemName,
+  itemPathPrefix,
+  itemVesselName,
+  ownerCode,
+  startWorkingOn,
+  expirationDate,
+  instructions,
+  reminderRules,
+  additionalRecipients,
+  referenceContacts,
+  referenceContactGroups,
+  today
+}: ScheduleProps & { close: () => void }) {
+  const [saving, setSaving] = useState(false);
   const [schedule, setSchedule] = useState<ScheduleState>(() => initialSchedule(reminderRules, 'owner'));
   const [externalSchedule, setExternalSchedule] = useState<ScheduleState>(() => initialSchedule(reminderRules, 'external'));
   const [addMode, setAddMode] = useState<AddMode>('specific');
@@ -618,14 +634,7 @@ export function ReminderScheduleDrawer({
 
   return (
     <>
-      <button className="rem-edit-btn" type="button" onClick={() => setIsOpen(true)}>
-        <Pencil aria-hidden="true" />
-        Edit schedule
-      </button>
-
-      {isOpen ? (
-        <>
-          <div className="drawer-scrim" onClick={() => setIsOpen(false)} />
+          <div className="drawer-scrim" onClick={saving ? undefined : close} />
           <aside className="edit-drawer reminder-schedule-drawer" role="dialog" aria-modal="true" aria-label="Reminder schedule">
             <div className="drawer-head">
               <div>
@@ -633,12 +642,12 @@ export function ReminderScheduleDrawer({
                 <strong>{itemName}</strong>
                 <p>{ownerLabel} gets the default reminders. Vessel copies receive informational emails.</p>
               </div>
-              <button className="drawer-icon-button" type="button" aria-label="Close reminder schedule" onClick={() => setIsOpen(false)}>
+              <button className="drawer-icon-button" type="button" aria-label="Close reminder schedule" disabled={saving} onClick={close}>
                 <X aria-hidden="true" />
               </button>
             </div>
 
-            <form action={saveComplianceItemReminders} className="reminder-schedule-form">
+            <SaveForm action={saveComplianceItemReminders} onPendingChange={setSaving} onSaved={close} success="Reminder schedule saved." className="reminder-schedule-form">
               <input type="hidden" name="itemId" value={itemId} />
               <input type="hidden" name="itemPathPrefix" value={itemPathPrefix} />
               {schedule.startActive ? <input type="hidden" name="ownerStartRuleActive" value="on" /> : null}
@@ -1125,14 +1134,12 @@ export function ReminderScheduleDrawer({
               <div className="drawer-foot reminder-schedule-foot">
                 <span>{futureReminderCount} future {futureReminderCount === 1 ? 'reminder' : 'reminders'} scheduled. Owner and external deadline/recurring rules carry forward.</span>
                 <div>
-                  <button className="schedule-cancel-button" type="button" onClick={() => setIsOpen(false)}>Cancel</button>
+                  <button className="schedule-cancel-button" type="button" onClick={close}>Cancel</button>
                   <button className="schedule-save-button" type="submit">Save schedule</button>
                 </div>
               </div>
-            </form>
+            </SaveForm>
           </aside>
-        </>
-      ) : null}
     </>
   );
 }

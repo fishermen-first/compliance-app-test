@@ -1,5 +1,6 @@
 'use client';
 
+import { SaveForm } from '@/components/save-form';
 import { useRef, useState } from 'react';
 import { setComplianceItemQueueState } from '@/app/actions/items';
 import { formatDate } from '@/lib/compliance';
@@ -32,15 +33,15 @@ export function ItemQueueControls({ itemId, itemName, itemPathPrefix = '/items',
   return (
     <div className="item-queue-controls">
       {archivedAt ? (
-        <form action={setComplianceItemQueueState}>{fields}<input type="hidden" name="queueAction" value="restore" /><button type="submit">Restore record</button></form>
+        <SaveForm action={setComplianceItemQueueState}>{fields}<input type="hidden" name="queueAction" value="restore" /><button type="submit">Restore record</button></SaveForm>
       ) : <>
         {isOpenItem ? snoozed ? (
-          <form action={setComplianceItemQueueState}>{fields}<input type="hidden" name="queueAction" value="unsnooze" /><button type="submit">Unsnooze</button></form>
+          <SaveForm action={setComplianceItemQueueState}>{fields}<input type="hidden" name="queueAction" value="unsnooze" /><button type="submit">Unsnooze</button></SaveForm>
         ) : <button type="button" onClick={() => open('snooze')} aria-label={`Snooze ${itemName}`}>Snooze</button> : null}
         <button type="button" onClick={() => open('archive')} aria-label={`Archive ${itemName}`}>Archive</button>
       </>}
       <dialog ref={dialog} className="workflow-dialog" aria-labelledby={`queue-dialog-${itemId}`}>
-        <form action={setComplianceItemQueueState} onSubmit={() => dialog.current?.close()}>
+        <SaveForm key={action} action={setComplianceItemQueueState} success={action === 'snooze' ? 'Record snoozed.' : 'Record archived.'}>
           {fields}<input type="hidden" name="queueAction" value={action} />
           <header><h2 id={`queue-dialog-${itemId}`}>{action === 'snooze' ? 'Snooze compliance work' : 'Archive record?'}</h2><button type="button" aria-label="Close" onClick={() => dialog.current?.close()}>×</button></header>
           <p><strong>{itemName}</strong></p>
@@ -55,7 +56,7 @@ export function ItemQueueControls({ itemId, itemName, itemPathPrefix = '/items',
             {snoozed ? <p className="form-note">Its snooze through {formatDate(snoozedUntil ?? null)} will be cleared.</p> : null}
           </>}
           <footer><button type="button" onClick={() => dialog.current?.close()}>Cancel</button><button className="workflow-primary" type="submit">{action === 'snooze' ? 'Snooze item' : 'Archive record'}</button></footer>
-        </form>
+        </SaveForm>
       </dialog>
     </div>
   );

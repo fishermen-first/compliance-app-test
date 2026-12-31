@@ -1,3 +1,4 @@
+import { recordOrigin } from '@/lib/record-navigation';
 import { notFound } from 'next/navigation';
 import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { ComplianceItemDetail } from '@/components/compliance-item-detail';
@@ -6,7 +7,7 @@ import { getCompanyOwnerCodes, getCustomerContext, mapComplianceItem } from '@/l
 import { getReferenceLists } from '@/lib/reference-lists';
 import { accessRoleLabel } from '@/lib/roles';
 
-type ItemDetailPageProps = { params: { id: string }; searchParams?: { completed?: string; nextItem?: string } };
+type ItemDetailPageProps = { params: { id: string }; searchParams?: { from?: string; completed?: string; nextItem?: string } };
 
 export default async function ItemDetailPage({ params, searchParams }: ItemDetailPageProps) {
   const { supabase, membership, company, profile, user } = await getCustomerContext();
@@ -71,7 +72,8 @@ export default async function ItemDetailPage({ params, searchParams }: ItemDetai
   );
   const canManageItem = isOwner || isAssignedOfficeUser;
   const canEditCore = canManageItem;
-  const rolledForwardHref = searchParams?.completed === '1' && searchParams.nextItem ? `/items/${searchParams.nextItem}` : undefined;
+  const origin = recordOrigin(searchParams?.from);
+  const rolledForwardHref = searchParams?.completed === '1' && searchParams.nextItem ? `/items/${encodeURIComponent(searchParams.nextItem)}?from=${encodeURIComponent(origin.href)}` : undefined;
 
   return (
     <div className="app-shell">
@@ -80,7 +82,7 @@ export default async function ItemDetailPage({ params, searchParams }: ItemDetai
         userRole={accessRoleLabel(membership.role)}
         userName={profile?.full_name ?? user.email}
         userEmail={user.email}
-        activePath="/"
+        activePath={origin.path}
       />
       <main className="workspace list-workspace item-detail-page">
         <ComplianceItemDetail
@@ -101,8 +103,8 @@ export default async function ItemDetailPage({ params, searchParams }: ItemDetai
           canEditCore={canEditCore}
           canManageReminders={canEditCore}
           rolledForwardHref={rolledForwardHref}
-          backHref="/"
-          backLabel="Back to work queue"
+          backHref={origin.href}
+          backLabel={`Back to ${origin.label}`}
           itemPathPrefix="/items"
           referenceListHref="/settings/lists"
         />

@@ -14,35 +14,36 @@ export default async function RemindersPage() {
 
   if (!userData.user) redirect('/');
 
-  const { data: membership } = await supabase
+  const { data: membership, error: membershipError } = await supabase
     .from('company_memberships')
     .select('company_id, role')
     .eq('user_id', userData.user.id)
     .limit(1)
     .maybeSingle();
 
+  if (membershipError) throw new Error('Could not verify workspace access. Please reload.');
   if (!membership) redirect('/');
 
   const canManageReminders = membership.role === 'owner';
-  const [{ data: company }, { data: profile }, { data: logs }, { data: rules }, { data: isAppAdmin }] = await Promise.all([
-    supabase.from('companies').select('name').eq('id', membership.company_id).single(),
+  const companyId = membership.company_id;
+  const countLogs = (statuses: ('scheduled' | 'queued' | 'sent' | 'failed')[]) =>
+    supabase.from('reminder_send_log').select('status', { count: 'exact', head: true })
+      .eq('company_id', companyId).in('status', statuses);
+
+  const [{ data: company }, { data: profile }, { data: isAppAdmin }, report] = await Promise.all([
+    supabase.from('companies').select('name').eq('id', companyId).single(),
     supabase.from('profiles').select('full_name').eq('id', userData.user.id).maybeSingle(),
-    canManageReminders
-      ? supabase
-          .from('reminder_send_log')
-          .select('recipient_email, subject, status, scheduled_for, sent_at, failure_reason')
-          .eq('company_id', membership.company_id)
-          .order('scheduled_for', { ascending: false })
-          .limit(50)
-      : Promise.resolve({ data: [] }),
-    canManageReminders
-      ? supabase
-          .from('compliance_item_reminder_rules')
-          .select('id')
-          .eq('company_id', membership.company_id)
-      : Promise.resolve({ data: [] }),
-    supabase.rpc('is_app_admin')
+    supabase.rpc('is_app_admin'),
+    canManageReminders ? Promise.all([
+      supabase.from('reminder_send_log')
+        .select('recipient_email, subject, status, scheduled_for, sent_at, failure_reason')
+        .eq('company_id', companyId).order('scheduled_for', { ascending: false }).limit(50),
+      supabase.from('compliance_item_reminder_rules').select('id', { count: 'exact', head: true }).eq('company_id', companyId),
+      countLogs(['scheduled', 'queued']), countLogs(['sent']), countLogs(['failed'])
+    ]) : null
   ]);
+  const logs = report?.[0].data;
+  const unavailable = !logs || report?.some((result, index) => result.error || (index > 0 && result.count == null));
 
   return (
     <div className="app-shell">
@@ -59,9 +60,9 @@ export default async function RemindersPage() {
           <div>
             <p className="eyebrow">Reminders</p>
             <h1>Email reminder queue</h1>
-            <p>Queue due owner and external-copy reminders, then send scheduled emails through Resend.</p>
+            <p>Review scheduled emails and delivery history for this workspace.</p>
           </div>
-          {canManageReminders ? (
+          {canManageReminders && !unavailable ? (
             <div className="header-action-row">
               <form action={queueTodaysReminders}>
                 <button className="secondary-action" type="submit">Queue today</button>
@@ -75,38 +76,39 @@ export default async function RemindersPage() {
 
         {!canManageReminders ? (
           <section className="owner-notice-panel setup-warning-panel">
-            <strong>Read only</strong>
-            <span>Workspace owners manage reminder scheduling for this workspace.</span>
+            <strong>Workspace owner access required</strong>
+            <span>Ask a workspace owner to review reminder totals and email history or to queue and send reminders here.</span>
           </section>
-        ) : null}
-
+        ) : unavailable ? (
+          <p role="alert">Couldn’t load the reminder totals or email history. Reload the page to try again.</p>
+        ) : <>
         <section className="metric-strip" aria-label="Reminder summary">
           <article>
             <span>Rules</span>
-            <strong>{rules?.length ?? 0}</strong>
-            <p>Configured reminder triggers</p>
+            <strong>{report?.[1].count}</strong>
+            <p>Currently configured</p>
           </article>
           <article>
             <span>Queued/Scheduled</span>
-            <strong>{(logs ?? []).filter((log: any) => ['scheduled', 'queued'].includes(log.status)).length}</strong>
-            <p>Waiting to send</p>
+            <strong>{report?.[2].count}</strong>
+            <p>Currently waiting to send</p>
           </article>
           <article>
             <span>Sent</span>
-            <strong>{(logs ?? []).filter((log: any) => log.status === 'sent').length}</strong>
-            <p>Provider confirmed</p>
+            <strong>{report?.[3].count}</strong>
+            <p>All time</p>
           </article>
           <article>
             <span>Failed</span>
-            <strong>{(logs ?? []).filter((log: any) => log.status === 'failed').length}</strong>
-            <p>Needs review</p>
+            <strong>{report?.[4].count}</strong>
+            <p>All time</p>
           </article>
         </section>
 
         <section className="panel list-panel">
           <div className="panel-heading">
             <div>
-              <span>{logs?.length ?? 0} recent records</span>
+              <span>Latest {logs?.length} entries by scheduled date (up to 50)</span>
               <h2>Reminder send log</h2>
             </div>
           </div>
@@ -132,6 +134,7 @@ export default async function RemindersPage() {
             ))}
           </div>
         </section>
+        </>}
       </main>
     </div>
   );

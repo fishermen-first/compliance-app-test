@@ -1,5 +1,6 @@
 'use client';
 
+import { SaveForm } from '@/components/save-form';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
@@ -49,6 +50,7 @@ export function EditItemDetailsDrawer({
   }, [agencyOptions, item.agency_id, item.agency_type]);
   const initialFrequencyLabel = useCallback(() => item.frequency_label ?? frequencyOptions[0] ?? 'Annually', [frequencyOptions, item.frequency_label]);
   const initialRecurrenceInterval = useCallback(() => item.recurrence_interval ? String(item.recurrence_interval) : '', [item.recurrence_interval]);
+  const [saving, setSaving] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [selectedAgencyId, setSelectedAgencyId] = useState(() => initialAgencyState().selectedAgencyId);
   const [agencyNameFallback, setAgencyNameFallback] = useState(() => initialAgencyState().agencyNameFallback);
@@ -93,7 +95,7 @@ export function EditItemDetailsDrawer({
   }, [resetControlledFields]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || saving) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeDrawer();
@@ -101,7 +103,7 @@ export function EditItemDetailsDrawer({
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [closeDrawer, isOpen]);
+  }, [closeDrawer, isOpen, saving]);
 
   return (
     <>
@@ -111,18 +113,18 @@ export function EditItemDetailsDrawer({
 
       {isOpen ? (
         <>
-          <div className="drawer-scrim" onClick={closeDrawer} />
+          <div className="drawer-scrim" onClick={saving ? undefined : closeDrawer} />
           <div className="edit-drawer" role="dialog" aria-modal="true" aria-label="Edit item details">
             <div className="drawer-head">
               <div>
                 <span className="eyebrow">Edit details</span>
                 <strong>{item.item_name}</strong>
               </div>
-              <button className="drawer-icon-button" type="button" aria-label="Close edit details" onClick={closeDrawer}>
+              <button className="drawer-icon-button" type="button" aria-label="Close edit details" disabled={saving} onClick={closeDrawer}>
                 <X aria-hidden="true" />
               </button>
             </div>
-            <form action={updateComplianceItemCore} className="status-form edit-details-form">
+            <SaveForm action={updateComplianceItemCore} onPendingChange={setSaving} onSaved={closeDrawer} success="Record saved." className="status-form edit-details-form">
               <input type="hidden" name="itemId" value={item.id} />
               <input type="hidden" name="itemPathPrefix" value={itemPathPrefix} />
               <div className="body">
@@ -243,7 +245,7 @@ export function EditItemDetailsDrawer({
                 <button className="secondary-link" type="button" onClick={closeDrawer}>Cancel</button>
                 <button type="submit">Save details</button>
               </div>
-            </form>
+            </SaveForm>
           </div>
         </>
       ) : null}
