@@ -14,7 +14,7 @@ export default async function WorkPage({ searchParams }: Props) {
   const userName = profile?.full_name ?? user.email ?? 'User';
   return <div className="app-shell">
     <AppSidebar companyName={company?.name ?? 'FF Compliance'} userRole={accessRoleLabel(membership.role)} userName={userName} userEmail={user.email} activePath="/work" />
-    <CombinedDashboard greeting="" currentUserId={user.id} currentUserName={userName} {...work}
+    <CombinedDashboard currentUserId={user.id} {...work}
       ownerNames={Object.fromEntries(work.ownerCodes.map((owner) => [owner.code, owner.display_name ?? owner.code]))}
       timeZone={company?.timezone || 'America/Los_Angeles'} fullQueue queueView={view} query={searchParams?.q ?? ''} statusFilter={searchParams?.status} page={Math.max(1, Number(searchParams?.page) || 1)} />
   </div>;

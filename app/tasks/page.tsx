@@ -1,7 +1,8 @@
+import { TaskDrawer } from '@/components/task-drawer';
 import { SaveForm } from '@/components/save-form';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import Link from 'next/link';
-import { Archive, Bell, CalendarDays, Check, ChevronRight, Circle, Link2, ListTodo, Plus, UserRound } from 'lucide-react';
+import { Archive, Bell, CalendarDays, Check, ChevronRight, Circle, Link2, ListTodo, UserRound } from 'lucide-react';
 import {
   createWorkspaceTask,
   dismissWorkspaceTaskReminder,
@@ -192,14 +193,57 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
       <main className="workspace tasks-workspace">
         <header className="tasks-header">
           <div>
-            <p className="eyebrow">Workspace tasks</p>
             <h1>{view === 'all' ? 'All tasks' : 'My tasks'}</h1>
-            <p>Keep everyday work separate from recurring compliance records.</p>
           </div>
           <div className="task-summary" aria-label="Task summary">
             <span><strong>{openCount}</strong> open</span>
             <span className={overdueCount ? 'is-overdue' : ''}><strong>{overdueCount}</strong> overdue</span>
           </div>
+          {status === 'open' && <TaskDrawer>
+            <SaveForm action={createWorkspaceTask} resetAfterSave success="Task created." className="task-add-form">
+              {!canManageAll ? <input type="hidden" name="assignedTo" value={user.id} /> : null}
+              <label className="task-field task-title-field">
+                <span>Task</span>
+                <input name="title" maxLength={240} placeholder="What needs to be done?" autoFocus required />
+              </label>
+              <label className="task-field task-full-field">
+                <span>Details</span>
+                <textarea name="details" maxLength={5000} rows={3} placeholder="Add details (optional)" />
+              </label>
+              <label className="task-field">
+                <span>Due date</span>
+                <input type="date" name="dueDate" />
+              </label>
+              <label className="task-field task-full-field">
+                <span>Related compliance record <small>Optional</small></span>
+                <select name="complianceItemId" defaultValue="">
+                  <option value="">No record linked</option>
+                  {complianceRecords.map((record) => <option value={record.id} key={record.id}>{record.item_name} · {record.vessel_name ?? 'Company-wide'}</option>)}
+                </select>
+              </label>
+              <label className="task-field task-full-field">
+                <span>In-app reminder <small>Optional · {timeZone.replaceAll('_', ' ')}</small></span>
+                <input type="datetime-local" name="reminderAt" />
+              </label>
+              <label className="task-field">
+                <span>Priority</span>
+                <select name="priority" defaultValue="normal">
+                  <option value="low">Low</option>
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                </select>
+              </label>
+              {canManageAll ? (
+                <label className="task-field task-full-field">
+                  <span>Assigned to</span>
+                  <select name="assignedTo" defaultValue={user.id}>
+                    {members.map((member) => <option value={member.user_id} key={member.user_id}>{personLabel(member)}</option>)}
+                  </select>
+                </label>
+              ) : null}
+              <div className="task-add-actions"><button className="primary-action" type="submit">Add task</button></div>
+            </SaveForm>
+          </TaskDrawer>}
         </header>
 
         <section className="task-surface" aria-label="Tasks">
@@ -231,55 +275,6 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
               </div>
             ) : null}
           </nav>
-
-          {status === 'open' ? (
-            <details className="task-quick-add">
-              <summary><Plus aria-hidden="true" /><span>Add a task</span></summary>
-              <SaveForm action={createWorkspaceTask} resetAfterSave success="Task created." className="task-add-form">
-                {!canManageAll ? <input type="hidden" name="assignedTo" value={user.id} /> : null}
-                <label className="task-field task-title-field">
-                  <span>Task</span>
-                  <input name="title" maxLength={240} placeholder="What needs to be done?" autoFocus required />
-                </label>
-                <label className="task-field task-full-field">
-                  <span>Details</span>
-                  <textarea name="details" maxLength={5000} rows={3} placeholder="Add details (optional)" />
-                </label>
-                <label className="task-field">
-                  <span>Due date</span>
-                  <input type="date" name="dueDate" />
-                </label>
-                <label className="task-field task-full-field">
-                  <span>Related compliance record <small>Optional</small></span>
-                  <select name="complianceItemId" defaultValue="">
-                    <option value="">No record linked</option>
-                    {complianceRecords.map((record) => <option value={record.id} key={record.id}>{record.item_name} · {record.vessel_name ?? 'Company-wide'}</option>)}
-                  </select>
-                </label>
-                <label className="task-field task-full-field">
-                  <span>In-app reminder <small>Optional · {timeZone.replaceAll('_', ' ')}</small></span>
-                  <input type="datetime-local" name="reminderAt" />
-                </label>
-                <label className="task-field">
-                  <span>Priority</span>
-                  <select name="priority" defaultValue="normal">
-                    <option value="low">Low</option>
-                    <option value="normal">Normal</option>
-                    <option value="high">High</option>
-                  </select>
-                </label>
-                {canManageAll ? (
-                  <label className="task-field task-full-field">
-                    <span>Assigned to</span>
-                    <select name="assignedTo" defaultValue={user.id}>
-                      {members.map((member) => <option value={member.user_id} key={member.user_id}>{personLabel(member)}</option>)}
-                    </select>
-                  </label>
-                ) : null}
-                <div className="task-add-actions"><button className="primary-action" type="submit">Add task</button></div>
-              </SaveForm>
-            </details>
-          ) : null}
 
           <div className="task-list">
             {tasks.length === 0 ? (

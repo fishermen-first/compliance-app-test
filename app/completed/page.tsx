@@ -136,9 +136,8 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
       <main className="workspace list-workspace">
         <header className="list-header">
           <div>
-            <p className="eyebrow">Completed</p>
-            <h1>Completed</h1>
-            <p>Completed records with the final note, proof link, owner, and completion trail, including archived completed records.</p>
+            <h1>Records</h1>
+            <p>Completion history and proof, including archived records.</p>
           </div>
           <a className="primary-action" href={csvHref} download="completed-compliance-items.csv">
             <Download aria-hidden="true" />
@@ -146,17 +145,33 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
           </a>
         </header>
 
+        <nav className="work-scope" aria-label="Record view">
+          <Link href="/items">Non-archived</Link>
+          <Link className="active" aria-current="page" href="/completed">Completed</Link>
+          <Link href="/items?view=archived">Archived</Link>
+        </nav>
         <section className="panel queue-filter-panel" aria-label="Completed filters">
-          <div className="completed-filter-bar">
-            <div className="filter-chip-bar">
-              <Link className={`dropdown-chip${!searchParams?.year ? ' active' : ''}`} href={completedHref(searchParams, { year: undefined })} scroll={false}>All years</Link>
-              {years.map((year) => <Link className={`dropdown-chip${searchParams?.year === year ? ' active' : ''}`} href={completedHref(searchParams, { year })} key={year} scroll={false}>{year}</Link>)}
-              <Link className={`dropdown-chip${!searchParams?.owner ? ' active' : ''}`} href={completedHref(searchParams, { owner: undefined })} scroll={false}>All owners</Link>
-              {owners.map((owner) => <Link className={`dropdown-chip${searchParams?.owner === owner ? ' active' : ''}`} href={completedHref(searchParams, { owner })} key={owner} scroll={false}>{owner}</Link>)}
-              <Link className={`dropdown-chip${!searchParams?.vessel ? ' active' : ''}`} href={completedHref(searchParams, { vessel: undefined })} scroll={false}>All vessels</Link>
-              {vessels.slice(0, 8).map((vessel) => <Link className={`dropdown-chip${searchParams?.vessel === vessel ? ' active' : ''}`} href={completedHref(searchParams, { vessel })} key={vessel} scroll={false}>{vessel}</Link>)}
-            </div>
-          </div>
+          <details className="owner-fold" open={Boolean(searchParams?.year || searchParams?.owner || searchParams?.vessel)}>
+            <summary>Filters</summary>
+            <form className="completed-filter-bar" action="/completed">
+              <input type="hidden" name="sort" value={sort} />
+              <input type="hidden" name="dir" value={dir} />
+              <label>Year<select name="year" defaultValue={searchParams?.year ?? ''}>
+                <option value="">All years</option>
+                {years.map(year => <option key={year}>{year}</option>)}
+              </select></label>
+              <label>Owner<select name="owner" defaultValue={searchParams?.owner ?? ''}>
+                <option value="">All owners</option>
+                {owners.map(owner => <option key={owner} value={owner}>{ownerNames.get(owner) ?? owner}</option>)}
+              </select></label>
+              <label>Vessel<select name="vessel" defaultValue={searchParams?.vessel ?? ''}>
+                <option value="">All vessels</option>
+                {vessels.map(vessel => <option key={vessel}>{vessel}</option>)}
+              </select></label>
+              <button className="secondary-action" type="submit">Apply</button>
+              <Link href="/completed">Clear</Link>
+            </form>
+          </details>
         </section>
 
         <section className="panel list-panel">
@@ -168,7 +183,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
           </div>
 
           <div className="redesign-table-wrap">
-            <table className="redesign-table" aria-label="Completed compliance records">
+            <table className="redesign-table owner-records" aria-label="Completed compliance records">
               <thead>
                 <tr>
                   <th><SortHeader dir={dir} label="Item" searchParams={searchParams} sort={sort} sortKey="item" /></th>
@@ -188,12 +203,12 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
                   return (
                     <tr key={item.id}>
                       <td><RecordLink className="item-link" href={`/items/${item.id}`}>{item.item_name}</RecordLink>{item.archived_at ? <small className="workflow-row-note">Archived · {item.archive_reason}</small> : null}</td>
-                      <td>{itemVessel(item)}</td>
-                      <td><span className="own-chip">{assignedTo(item)}</span></td>
-                      <td>{formatDate(item.completed_at)}</td>
-                      <td>{actorLabel(history)}</td>
-                      <td><span className="cell-note">{item.status_notes ?? history?.notes ?? 'No final note'}</span></td>
-                      <td>{item.sharepoint_url ? <a className="proof-chip" href={item.sharepoint_url}>Proof</a> : <span className="proof-chip is-empty">- none filed</span>}</td>
+                      <td data-label="Vessel">{itemVessel(item)}</td>
+                      <td data-label="Assigned to"><span className="own-chip">{assignedTo(item)}</span></td>
+                      <td data-label="Completed">{formatDate(item.completed_at)}</td>
+                      <td data-label="By">{actorLabel(history)}</td>
+                      <td data-label="Final note"><span className="cell-note">{item.status_notes ?? history?.notes ?? 'No final note'}</span></td>
+                      <td data-label="Proof">{item.sharepoint_url ? <a className="proof-chip" href={item.sharepoint_url}>Proof</a> : <span className="proof-chip is-empty">- none filed</span>}</td>
                     </tr>
                   );
                 })}

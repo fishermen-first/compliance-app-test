@@ -46,7 +46,7 @@ const columns: Array<{ key: ColumnKey; label: string }> = [
   { key: 'itemNumber', label: 'Item #' }
 ];
 
-const defaultColumns: ColumnKey[] = ['item', 'vessel', 'owner', 'agency', 'frequency', 'start', 'expiration', 'status', 'note'];
+const defaultColumns: ColumnKey[] = ['item', 'vessel', 'owner', 'expiration', 'status'];
 const sortKeys = new Set<SortKey>(['item', 'vessel', 'owner', 'agency', 'frequency', 'start', 'expiration', 'status']);
 
 function selectedColumns(value?: string) {
@@ -171,15 +171,15 @@ function ItemCell({ item, column, today }: { item: ComplianceItem; column: Colum
       </td>
     );
   }
-  if (column === 'vessel') return <td data-column="vessel">{itemVessel(item)}</td>;
-  if (column === 'owner') return <td data-column="owner"><span className="own-chip">{item.owner_current ?? '—'}</span></td>;
-  if (column === 'agency') return <td data-column="agency">{item.agency_type ?? '-'}</td>;
-  if (column === 'frequency') return <td data-column="frequency">{item.frequency_label ?? '-'}</td>;
-  if (column === 'start') return <td data-column="start">{formatDate(item.start_working_on)}</td>;
-  if (column === 'expiration') return <td data-column="expiration">{formatDate(item.expiration_date)}</td>;
-  if (column === 'status') return <td data-column="status"><StatusBadge item={item} today={today} /></td>;
-  if (column === 'note') return <td data-column="note"><span className="cell-note">{item.status_notes || 'No note yet'}</span></td>;
-  return <td data-column="itemNumber">{item.item_number ?? '-'}</td>;
+  if (column === 'vessel') return <td data-column="vessel" data-label="Vessel">{itemVessel(item)}</td>;
+  if (column === 'owner') return <td data-column="owner" data-label="Assigned to"><span className="own-chip">{item.owner_current ?? '—'}</span></td>;
+  if (column === 'agency') return <td data-column="agency" data-label="Agency">{item.agency_type ?? '-'}</td>;
+  if (column === 'frequency') return <td data-column="frequency" data-label="Frequency">{item.frequency_label ?? '-'}</td>;
+  if (column === 'start') return <td data-column="start" data-label="Start">{formatDate(item.start_working_on)}</td>;
+  if (column === 'expiration') return <td data-column="expiration" data-label="Expiration">{formatDate(item.expiration_date)}</td>;
+  if (column === 'status') return <td data-column="status" data-label="Status"><StatusBadge item={item} today={today} /></td>;
+  if (column === 'note') return <td data-column="note" data-label="Latest note"><span className="cell-note">{item.status_notes || 'No note yet'}</span></td>;
+  return <td data-column="itemNumber" data-label="Item #">{item.item_number ?? '-'}</td>;
 }
 
 export default async function ItemsPage({ searchParams }: ItemsPageProps) {
@@ -246,45 +246,55 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
       <main className="workspace list-workspace">
         <header className="list-header">
           <div>
-            <p className="eyebrow">Records</p>
-            <h1>Compliance records</h1>
+            <h1>Records</h1>
             <p>Workspace total: {workspaceItems.length} · {nonArchived.length} non-archived · {workspaceItems.length - nonArchived.length} archived</p>
           </div>
           <div className="header-action-row">
-            <form action="/items" className="search-form">
-              {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns', 'card', 'scope'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
-              <input name="q" defaultValue={searchParams?.q ?? ''} aria-label="Search compliance records" placeholder="All words, any order" />
-              <button className="secondary-action" type="submit">Search</button>
-            </form>
             {canCreateItems ? (
               <Link className="primary-action" href="/items/new">
                 <Plus aria-hidden="true" />
-                <span>New compliance record</span>
+                <span>New record</span>
               </Link>
             ) : null}
           </div>
         </header>
 
         {records !== allItems && <p>{card === 'due' ? 'Due soon' : 'Overdue compliance'} · {everyone ? 'Everyone' : 'Mine'} · Includes snoozed records. <Link href={itemsHref(searchParams, { card: undefined, scope: undefined, page: undefined })}>Clear dashboard filter</Link></p>}
-        <nav className="work-scope" aria-label="Record view">{[['all', 'Non-archived'], ['snoozed', 'Snoozed'], ['awaiting', 'Awaiting schedule'], ['archived', 'Archived']].map(([value, label]) => <Link key={value} className={view === value ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: value === 'all' ? undefined : value, page: undefined })}>{label}</Link>)}</nav>
+        <nav className="work-scope" aria-label="Record view">
+          <Link className={view !== 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: undefined, page: undefined })}>Non-archived</Link>
+          <Link href="/completed">Completed</Link>
+          <Link className={view === 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: 'archived', page: undefined })}>Archived</Link>
+        </nav>
         <section className="panel queue-filter-panel" aria-label="Item filters">
           <div className="queue-tools">
-            <div className="filter-chip-bar">
-              <FilterMenu label="Assigned to" selectedLabel={ownerLabel}>
-                <Link className={!searchParams?.owner ? 'active' : ''} href={itemsHref(searchParams, { owner: undefined, page: undefined })} scroll={false}>All owners</Link>
-                {owners.map((owner) => <Link className={searchParams?.owner === owner ? 'active' : ''} href={itemsHref(searchParams, { owner, page: undefined })} key={owner} scroll={false}>{owner}</Link>)}
-              </FilterMenu>
-              <FilterMenu label="Vessel" selectedLabel={vesselLabel}>
-                <Link className={!searchParams?.vessel ? 'active' : ''} href={itemsHref(searchParams, { vessel: undefined, page: undefined })} scroll={false}>All vessels</Link>
-                {vessels.map((vessel) => <Link className={searchParams?.vessel === vessel ? 'active' : ''} href={itemsHref(searchParams, { vessel, page: undefined })} key={vessel} scroll={false}>{vessel}</Link>)}
-              </FilterMenu>
-              <FilterMenu label="Status" selectedLabel={statusLabel}>
-                <Link className={!searchParams?.status ? 'active' : ''} href={itemsHref(searchParams, { status: undefined, page: undefined })} scroll={false}>All statuses</Link>
-                {statusFilterOptions.map((status) => <Link className={searchParams?.status === status.value ? 'active' : ''} href={itemsHref(searchParams, { status: status.value, page: undefined })} key={status.value} scroll={false}>{status.label}</Link>)}
-              </FilterMenu>
-            </div>
+            <form action="/items" className="search-form">
+              {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns', 'card', 'scope'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
+              <input name="q" defaultValue={searchParams?.q ?? ''} aria-label="Search compliance records" placeholder="Search records" />
+              <button className="secondary-action" type="submit">Search</button>
+            </form>
+            <details className="owner-fold" open={Boolean(searchParams?.owner || searchParams?.vessel || searchParams?.status || ['snoozed', 'awaiting'].includes(view))}>
+              <summary>Filters</summary>
+              <div className="filter-chip-bar">
+                {view !== 'archived' && <FilterMenu label="Schedule" selectedLabel={view === 'snoozed' ? 'Snoozed' : view === 'awaiting' ? 'Awaiting schedule' : 'All'}>
+                  {['all', 'snoozed', 'awaiting'].map((key) => <Link key={key} className={view === key ? 'active' : ''} href={itemsHref(searchParams, { view: key === 'all' ? undefined : key, page: undefined })}>{key === 'all' ? 'All' : key === 'snoozed' ? 'Snoozed' : 'Awaiting schedule'}</Link>)}
+                </FilterMenu>}
+
+                <FilterMenu label="Assigned to" selectedLabel={ownerLabel}>
+                  <Link className={!searchParams?.owner ? 'active' : ''} href={itemsHref(searchParams, { owner: undefined, page: undefined })} scroll={false}>All owners</Link>
+                  {owners.map((owner) => <Link className={searchParams?.owner === owner ? 'active' : ''} href={itemsHref(searchParams, { owner, page: undefined })} key={owner} scroll={false}>{owner}</Link>)}
+                </FilterMenu>
+                <FilterMenu label="Vessel" selectedLabel={vesselLabel}>
+                  <Link className={!searchParams?.vessel ? 'active' : ''} href={itemsHref(searchParams, { vessel: undefined, page: undefined })} scroll={false}>All vessels</Link>
+                  {vessels.map((vessel) => <Link className={searchParams?.vessel === vessel ? 'active' : ''} href={itemsHref(searchParams, { vessel, page: undefined })} key={vessel} scroll={false}>{vessel}</Link>)}
+                </FilterMenu>
+                <FilterMenu label="Status" selectedLabel={statusLabel}>
+                  <Link className={!searchParams?.status ? 'active' : ''} href={itemsHref(searchParams, { status: undefined, page: undefined })} scroll={false}>All statuses</Link>
+                  {statusFilterOptions.map((status) => <Link className={searchParams?.status === status.value ? 'active' : ''} href={itemsHref(searchParams, { status: status.value, page: undefined })} key={status.value} scroll={false}>{status.label}</Link>)}
+                </FilterMenu>
+              </div>
+            </details>
             <div className="table-tools">
-              {(searchParams?.q || searchParams?.owner || searchParams?.vessel || searchParams?.status) ? <Link className="secondary-link" href={itemsHref(searchParams, { q: undefined, owner: undefined, vessel: undefined, status: undefined, page: undefined })} scroll={false}>Clear filters</Link> : null}
+              {(searchParams?.q || searchParams?.owner || searchParams?.vessel || searchParams?.status || view === 'snoozed' || view === 'awaiting') ? <Link className="secondary-link" href={itemsHref(searchParams, { q: undefined, view: view === 'archived' ? 'archived' : undefined, owner: undefined, vessel: undefined, status: undefined, page: undefined })} scroll={false}>Clear filters</Link> : null}
               <ColumnChooser searchParams={searchParams} visibleColumns={visibleColumns} />
             </div>
           </div>
@@ -294,12 +304,11 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
           <div className="panel-heading">
             <div>
               <span>{filteredItems.length} records</span>
-              <h2>Workspace records</h2>
             </div>
           </div>
 
           <div className="redesign-table-wrap">
-            <table className="redesign-table items-records-table" aria-label="All compliance items">
+            <table className={`redesign-table owner-records items-records-table${visibleColumns.length <= 5 ? ' compact-records' : ''}`} aria-label="All compliance items">
               <thead>
                 <tr>
                   {visibleColumns.map((columnKey) => {

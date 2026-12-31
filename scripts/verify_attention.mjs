@@ -321,7 +321,7 @@ test('schedule counts queue records once and separates deferred work from future
     item('Future', { start_working_on: '2026-12-03', snoozed_until: '2026-12-10' })
   ];
   const html = await renderRecords(rows, { scope: 'all' }, 'owner', 'calendar');
-  assert.match(html, /Needs work now<\/span><strong>1<\/strong>/);
+  assert.match(html, /href="#now" aria-label="Needs work now: 1">1<\/a>/);
   assert.match(html, /1 deferred/);
   assert.match(html, /href="\/work\?owner=all"/);
   const sections = html.split('<h3>');
@@ -340,4 +340,50 @@ test('workspace totals include archived records while each tab only lists its ow
   assert.doesNotMatch(current, /Retired/);
   assert.match(archived, /Retired/);
   assert.doesNotMatch(archived, /Finished/);
+});
+
+test('customer navigation groups history under Records and tools under Settings', () => {
+  const { AppSidebar } = uiLoad('@/components/app-sidebar');
+  for (const [activePath, parent] of [['/completed', '/items'], ['/reminders', '/settings'], ['/settings/import', '/settings']]) {
+    const html = renderToStaticMarkup(React.createElement(AppSidebar, { companyName: 'Sample', userRole: 'Owner', activePath }));
+    const nav = html.split('<nav')[1].split('</nav>')[0];
+    assert.equal(nav.match(/<a /g).length, 6);
+    const current = nav.match(/<a [^>]*aria-current="page"[^>]*>/g);
+    assert.equal(current?.length, 1);
+    assert.ok(current[0].includes(`href="${parent}"`));
+    assert.doesNotMatch(nav, /href="\/(completed|reminders|settings\/import)"/);
+  }
+});
+
+test('dashboard previews five urgent rows, retains team links and keeps task entry in a drawer', () => {
+  const html = renderToStaticMarkup(React.createElement(CombinedDashboard, {
+    ...props, showEveryone: true, fullQueue: false, tasks: [],
+    complianceItems: Array.from({ length: 8 }, (_, i) => item(String(i), { status: 'in_progress' }))
+  }));
+  assert.match(html, /<strong>8<\/strong> items need/);
+  assert.equal(html.match(/class="cdash-work-row"/g).length, 5);
+  assert.equal(html.match(/<article>/g).length, 3);
+  assert.match(html, /href="\/calendar\?scope=all"/);
+  assert.match(html, /href="\/work\?owner=all"/);
+  assert.match(html, /<dialog[^>]*>.*name="title".*<\/dialog>/);
+});
+
+test('schedule keeps owner filters out of personal-only views and preserves compound codes', async () => {
+  const rows = [item('Assigned'), item('Shared', { owner_current: 'AB/CD', owner_codes: ['AB/CD'] })];
+  const personal = await renderRecords(rows, { owner: 'AB/CD' }, 'office_user', 'calendar');
+  assert.doesNotMatch(personal, /name="owner"|Shared|scope=all/);
+  assert.match(personal, /Assigned/);
+  const team = await renderRecords(rows, { owner: 'AB/CD' }, 'owner', 'calendar');
+  assert.match(team, /value="AB\/CD" selected=""/);
+  assert.match(team, /Shared/);
+  assert.doesNotMatch(team, /href="\/items\/Assigned/);
+  assert.match(team, /<details class="planning-section" open="" id="now"/);
+});
+
+test('records default to five data columns and keep the completed proof view reachable', async () => {
+  const html = await renderRecords([item('Sample')], {});
+  assert.deepEqual([...html.matchAll(/<th data-column="(.*?)"/g)].map(match => match[1]),
+    ['item', 'vessel', 'owner', 'expiration', 'status']);
+  assert.match(html, /href="\/completed">Completed/);
+  assert.match(html, /view=archived/);
 });

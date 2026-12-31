@@ -285,8 +285,8 @@ export function ComplianceItemDetail({
           <div className="item-meta-line">
             <span>{itemVessel(item)}</span>
             <span className="own-chip">{assignedToLabel}</span>
-            <span>{item.agency_type ?? 'No agency'}</span>
-            <span>{item.frequency_label ?? 'No frequency'}</span>
+            <span>Start {formatDate(item.start_working_on)}</span>
+            <span>Expires {formatDate(item.expiration_date)}</span>
           </div>
         </div>
         <div className="item-status-top">
@@ -316,15 +316,18 @@ export function ComplianceItemDetail({
         </section>
       ) : null}
 
-      <div className="wf-strip" aria-label="Compliance workflow">
-        {workflowSteps.map((step, index) => (
-          <article className={`step${index < currentStep ? ' is-past' : ''}${index === currentStep ? ' is-now' : ''}`} key={step.label}>
-            <b>{step.label}</b>
-            <span>{step.copy}</span>
-          </article>
-        ))}
-      </div>
-
+      {!canUpdateStatus && <p className="last-note">Last note: {item.status_notes || 'No status note yet.'}</p>}
+      <details className="owner-fold">
+        <summary>Workflow steps</summary>
+        <div className="wf-strip" aria-label="Compliance workflow">
+          {workflowSteps.map((step, index) => (
+            <article className={`step${index < currentStep ? ' is-past' : ''}${index === currentStep ? ' is-now' : ''}`} key={step.label}>
+              <b>{step.label}</b>
+              <span>{step.copy}</span>
+            </article>
+          ))}
+        </div>
+      </details>
       <div className="detail-layout">
         <div className="primary-detail-column">
           {(canUpdateStatus || canCompleteNow) ? (
@@ -370,15 +373,16 @@ export function ComplianceItemDetail({
               </div>
               {canUpdateStatus ? (
                 <>
-                  <textarea className="note-input" form={statusFormId} name="notes" placeholder="waiting on check from accounting; mailed with check #4412" rows={3} />
+                  <textarea className="note-input" form={statusFormId} name="notes" aria-label="Status note" placeholder="Add a status note…" rows={3} />
                   <p className="last-note">Last note: {item.status_notes || 'No status note yet.'}</p>
-                  <button form={statusFormId} type="submit">Save note/status</button>
+                  <button form={statusFormId} type="submit" className="secondary-action">Save status and note</button>
                 </>
               ) : null}
             </article>
           ) : null}
 
-          <article className="detail-card">
+          <details className="detail-card owner-fold">
+            <summary>Record details and recurrence</summary>
             <div className="panel-heading" style={{ padding: 0, borderBottom: 0 }}>
               <div>
                 <p className="eyebrow">Details</p>
@@ -408,7 +412,7 @@ export function ComplianceItemDetail({
               <div><dt>SharePoint</dt><dd>{item.sharepoint_url ? <a href={item.sharepoint_url}>Open document</a> : '-'}</dd></div>
               <div><dt>Standing instructions</dt><dd>{item.instructions || '-'}</dd></div>
             </dl>
-          </article>
+          </details>
         </div>
 
         <aside className="detail-right-rail">
@@ -422,8 +426,8 @@ export function ComplianceItemDetail({
             <p className="carry-note">Task completion does not change this compliance record’s status.</p>
           </article>
 
-          <article className="detail-card">
-            <p className="eyebrow">Reminders</p>
+          <details className="detail-card owner-fold">
+            <summary>Reminder settings</summary>
             <ul className="reminder-card-list">
               <li><strong>Start-working reminder</strong><span className="send-pill">{startRule?.active ? 'Active' : 'Off'}</span></li>
               <li><strong>Before-expiration reminder</strong><span>{activeExpirationLeadTimes.length ? `${joinLeadTimes(activeExpirationLeadTimes)} days before` : 'Off'}</span></li>
@@ -451,10 +455,10 @@ export function ComplianceItemDetail({
                 today={workspaceDate}
               />
             ) : null}
-          </article>
+          </details>
 
-          <article className="detail-card">
-            <p className="eyebrow">History</p>
+          <details className="detail-card owner-fold">
+            <summary>Status history</summary>
             {history.length === 0 ? <p>No status changes recorded yet.</p> : null}
             {history.map((entry, index) => (
               <div className={`tl-ev${index === 0 ? ' is-current' : ''}`} key={`${entry.changed_at}-${entry.to_status}`}>
@@ -466,7 +470,7 @@ export function ComplianceItemDetail({
                 </div>
               </div>
             ))}
-          </article>
+          </details>
         </aside>
       </div>
     </section>

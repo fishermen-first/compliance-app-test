@@ -1,3 +1,4 @@
+import { ScheduleList, ShowRows } from '@/components/schedule-list';
 import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
 import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
@@ -79,18 +80,21 @@ function planningSections(items: ComplianceItem[], today: string) {
 
   return [
     {
+      id: 'now',
       title: 'Needs work now',
       description: 'Compliance records in the work queue, excluding snoozed work.',
       items: needsWorkNow,
       empty: 'No items need work right now.'
     },
     {
+      id: 'starting',
       title: 'Starting in the next 30 days',
       description: 'Start-working dates that are not active yet.',
       items: startingSoon,
       empty: 'No start dates in the next 30 days.'
     },
     {
+      id: 'expiring',
       title: 'Expiring in the next 60 days',
       description: 'Hard deadlines that are not already in the active work list.',
       items: expiringSoon,
@@ -104,6 +108,7 @@ function planningSections(items: ComplianceItem[], today: string) {
       empty: ''
     }] : []),
     {
+      id: 'later',
       title: 'Later scheduled work',
       description: 'Open compliance items with dates farther out or still missing one of the two dates.',
       items: later,
@@ -155,11 +160,10 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
   ])).sort();
   const mappedOwnerCodes = ownerCodes.filter((owner) => owner.is_assigned_to_current_user).map((owner) => owner.code);
   const canViewAllOwners = isCustomerOwnerRole(membership.role);
-  const requestedOwner = searchParams?.owner && searchParams.owner !== 'all' ? decodeURIComponent(searchParams.owner) : null;
-  const hasValidRequestedOwner = requestedOwner ? ownerCodeRows.includes(requestedOwner) : false;
+  const requestedOwner = searchParams?.owner && searchParams.owner !== 'all' ? searchParams.owner : null;
+  const hasValidRequestedOwner = canViewAllOwners && requestedOwner ? ownerCodeRows.includes(requestedOwner) : false;
   const showAllOwners = canViewAllOwners && (
-    searchParams?.scope === 'all'
-    || searchParams?.owner === 'all'
+    searchParams?.scope === 'all' || searchParams?.owner === 'all'
     || (!searchParams?.scope && !searchParams?.owner && mappedOwnerCodes.length === 0)
   );
   const selectedOwnerCodes = hasValidRequestedOwner
@@ -192,12 +196,11 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
         userEmail={user.email}
         activePath="/calendar"
       />
-      <main className="workspace list-workspace">
+      <main className="workspace list-workspace schedule-workspace">
         <header className="list-header">
           <div>
-            <p className="eyebrow">Compliance schedule · {scopeLabel}</p>
-            <h1>Compliance schedule</h1>
-            <p>Plan work by start-working and expiration dates, from items needing attention now through upcoming deadlines.</p>
+            <h1>Schedule</h1>
+            <p>{scopeLabel}</p>
           </div>
           <Link className="primary-action" href={showAllOwners ? '/work?owner=all' : '/work?owner=mine'}>{hasValidRequestedOwner ? 'My work queue' : 'Work queue'}</Link>
         </header>
@@ -205,35 +208,37 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
         <section className="customer-summary-grid" aria-label="Compliance schedule summary">
           <article>
             <span>Needs work now</span>
-            <strong>{needsWorkNow.length}</strong>
+            <strong><a href="#now" aria-label={`Needs work now: ${needsWorkNow.length}`}>{needsWorkNow.length}</a></strong>
             <p>In the work queue{deferredCount > 0 && <> · <a href="#deferred">{deferredCount} deferred</a></>}</p>
           </article>
           <article>
             <span>Starting soon</span>
-            <strong>{startingSoon.length}</strong>
+            <strong><a href="#starting" aria-label={`Starting soon: ${startingSoon.length}`}>{startingSoon.length}</a></strong>
             <p>Start-working dates in 30 days</p>
           </article>
           <article>
             <span>Expiring soon</span>
-            <strong>{expiringSoon.length}</strong>
+            <strong><a href="#expiring" aria-label={`Expiring soon: ${expiringSoon.length}`}>{expiringSoon.length}</a></strong>
             <p>Additional deadlines in 60 days</p>
           </article>
         </section>
 
         <section className="panel planning-toolbar" aria-label="Planning filters">
           <div>
-            <span>Scope</span>
-            <Link className={!showAllOwners && !hasValidRequestedOwner ? 'active' : ''} href={calendarHref({ scope: 'my' })}>My items</Link>
-            {canViewAllOwners ? <Link className={showAllOwners ? 'active' : ''} href={calendarHref({ scope: 'all' })}>All owners</Link> : null}
+            <Link className={!showAllOwners && !hasValidRequestedOwner ? 'active' : ''} href={calendarHref({ scope: 'my' })}>Mine</Link>
+            {canViewAllOwners ? <Link className={showAllOwners ? 'active' : ''} href={calendarHref({ scope: 'all' })}>Everyone</Link> : null}
           </div>
           {canViewAllOwners ? (
-            <div>
-              <span>Assigned to</span>
-              <Link className={showAllOwners ? 'active' : ''} href={calendarHref({ scope: 'all' })}>All</Link>
-              {ownerCodeRows.map((owner) => (
-                <Link className={selectedOwnerCodes.length === 1 && selectedOwnerCodes[0] === owner ? 'active' : ''} href={calendarHref({ owner })} key={owner}>{owner}</Link>
-              ))}
-            </div>
+            <form action="/calendar" className="schedule-owner">
+              <label>Assigned to
+                <select name="owner" key={scopeLabel} defaultValue={showAllOwners ? 'all' : hasValidRequestedOwner ? requestedOwner! : ''} required>
+                  {!showAllOwners && !hasValidRequestedOwner && <option disabled value="">Mine</option>}
+                  <option value="all">All owners</option>
+                  {ownerCodeRows.map((owner) => <option value={owner} key={owner}>{ownerNames.get(owner) && ownerNames.get(owner) !== owner ? `${owner} · ${ownerNames.get(owner)}` : owner}</option>)}
+                </select>
+              </label>
+              <button type="submit" className="secondary-action">Apply</button>
+            </form>
           ) : null}
         </section>
 
@@ -245,27 +250,18 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
         ) : null}
 
         <section className="panel list-panel">
-          <div className="panel-heading">
-            <div>
-              <span>{scopedItems.length} open items</span>
-              <h2>Planning list</h2>
-            </div>
-          </div>
-
           {scopedItems.length === 0 ? (
             <div className="empty-state"><h3>No planned items in this scope</h3><p>Adjust the owner filter or add start and expiration dates to build the planning list.</p></div>
           ) : null}
 
-          <div className="planning-list">
+          <ScheduleList key={calendarHref(searchParams ?? {})} count={scopedItems.length}>
             {sections.map((section) => (
-              <section className="planning-section" id={section.id} key={section.title}>
-                <div className="planning-section-heading">
-                  <div>
-                    <h3>{section.title}</h3>
-                    <p>{section.description}</p>
-                  </div>
+              <details className="planning-section" open={section.id === 'now'} id={section.id} key={section.title}>
+                <summary className="planning-section-heading">
+                  <h3>{section.title}</h3>
                   <strong>{section.items.length}</strong>
-                </div>
+                </summary>
+                <p className="section-hint">{section.description}</p>
                 {section.items.length > 0 ? (
                   <div className="planning-table">
                     <div className="planning-table-head" aria-hidden="true">
@@ -281,9 +277,10 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
                 ) : (
                   <p className="planning-empty">{section.empty}</p>
                 )}
-              </section>
+                <ShowRows count={section.items.length} />
+              </details>
             ))}
-          </div>
+          </ScheduleList>
         </section>
       </main>
     </div>

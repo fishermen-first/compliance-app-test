@@ -9,17 +9,6 @@ import { createClient } from '@/lib/supabase/server';
 
 type HomeProps = { searchParams?: { message?: string; owner?: string } };
 
-function greetingFor(timeZone: string | null | undefined) {
-  try {
-    const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: timeZone || 'America/Los_Angeles' }).format(new Date()));
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
-  } catch {
-    return 'Welcome back';
-  }
-}
-
 export default async function Home({ searchParams }: HomeProps) {
   const supabase = createClient();
   const { data: userData } = await supabase.auth.getUser();
@@ -65,9 +54,7 @@ export default async function Home({ searchParams }: HomeProps) {
       />
       <CombinedDashboard
         manageableItemIds={manageableItemIds}
-        greeting={greetingFor(company?.timezone)}
         currentUserId={userData.user.id}
-        currentUserName={currentUserName}
         complianceItems={complianceItems}
         tasks={tasks}
         members={members}

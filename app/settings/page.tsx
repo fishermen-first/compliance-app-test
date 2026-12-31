@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { ArrowUpRight, Bell, Building2, FileUp, ListChecks, Users, Tags } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
 import { AccessDrawer } from '@/components/access-drawer';
@@ -224,6 +226,7 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
             <h1>Reference lists</h1>
             <p className="page-intro">Manage the canonical agencies, vessels, contacts, and groups used by imports and reminders.</p>
           </header>
+          <Link className="secondary-link" href="/reminders">Email reminders</Link>
           <ReferenceListsPanel data={referenceLists} redirectTo="/settings" message={searchParams?.message} />
         </main>
       </div>
@@ -394,8 +397,6 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
       joined_at: row.joined_at
     };
   });
-  const referenceLists = await getReferenceLists(companyId);
-
   return (
     <div className="app-shell">
       <AppSidebar
@@ -405,22 +406,9 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
         userEmail={userData.user.email}
         activePath="/settings"
       />
-      <main className="settings-setup-page">
-        <header className="page-header">
-          <p className="eyebrow">Settings</p>
-          <h1>Workspace settings</h1>
-          <p className="page-intro">Review access, owner-code mapping, and reminder coverage for this customer workspace.</p>
-        </header>
-
-        <dl className="summary-strip" aria-label="Workspace summary">
-          {summaryCells.map((cell) => (
-            <div className={`summary-cell${cell.needsVerification ? ' needs-verification' : ''}`} key={cell.label}>
-              <dt>{cell.label}</dt>
-              <dd className={cell.small ? 'text' : undefined}>{cell.value}{cell.detail && <small>{cell.detail}</small>}</dd>
-            </div>
-          ))}
-        </dl>
-
+      <main className="settings-setup-page owner-settings">
+        <header><h1>Settings</h1><p>{company?.name}</p></header>
+        {searchParams?.message ? <div className="inline-message" role="status">{searchParams.message}</div> : null}
         {warnings.length > 0 ? (
           <section className="degraded-block" aria-label="Settings warnings">
             <strong>Settings need verification</strong>
@@ -430,127 +418,151 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
           </section>
         ) : null}
 
-        <section className="stack-panel" aria-labelledby="owner-code-heading">
-          <div className="stack-panel-head">
-            <div className="stack-panel-head-text">
-              <span className="label">Workbook owner codes</span>
-              <h2 id="owner-code-heading">Owner-code assignments</h2>
-              <div className="meta">Click a row to review the mapped person and records.</div>
-            </div>
-            <div className="owner-code-head-actions">
-              <span className="head-meta">{coverageLabel}</span>
-              <form action={createOwnerCode} className="owner-code-create-form">
-                <input type="hidden" name="companyId" value={companyId} />
-                <label htmlFor="settings-owner-code">Add owner code</label>
-                <input id="settings-owner-code" name="ownerCode" type="text" maxLength={48} placeholder="SN or SN/BJ" />
-                <button type="submit">Add</button>
-              </form>
-            </div>
-          </div>
-          {searchParams?.message ? <div className="inline-message" role="status">{searchParams.message}</div> : null}
-          {showFfAdminNote ? (
-            <p className="ff-admin-note">FF admins can inspect this workspace from the admin console. They are not customer workspace users.</p>
-          ) : null}
-          {canShowOwnerRows ? (
-            ownerDrawerRows.length === 0 ? (
-              <p className="panel-empty-copy">No owner initials found.</p>
-            ) : (
-              <div className="owner-rows" role="list">
-                <div className="owner-rows-head" aria-hidden="true">
-                  <span>Owner code</span>
-                  <span>Records</span>
-                  <span>Mapped person · Login email</span>
-                  <span>Status</span>
-                  <span aria-hidden="true"></span>
-                </div>
-                {ownerDrawerRows.map((row) => (
-                  <OwnerDrawer
-                    key={row.code}
-                    row={row}
-                    companyId={companyId}
-                    mappingTargets={ownerCodeMappingTargets}
-                  />
-                ))}
+        <h2>People &amp; access</h2>
+        <details open={Boolean(appAdminContaminationRows.length || missingEmailRows.length)}>
+          <summary><Users /> Users and permissions</summary>
+          <section className="stack-panel" aria-labelledby="access-heading">
+            <div className="stack-panel-head">
+              <div className="stack-panel-head-text">
+                <span className="label">People with access</span>
+                <h2 id="access-heading">Workspace access</h2>
+                <div className="meta">Click a person to manage their role, owner codes, or remove access.</div>
               </div>
-            )
-          ) : (
-            <p className="panel-empty-copy">Owner-code rows are hidden until mapping can be loaded safely.</p>
-          )}
-        </section>
-
-        <ReferenceListsPanel data={referenceLists} redirectTo="/settings" message={searchParams?.message} />
-
-        <section className="stack-panel" aria-labelledby="access-heading">
-          <div className="stack-panel-head">
-            <div className="stack-panel-head-text">
-              <span className="label">People with access</span>
-              <h2 id="access-heading">Workspace access</h2>
-              <div className="meta">Click a person to manage their role, owner codes, or remove access.</div>
+              <p>Contact FF Admin to add a user.</p>
             </div>
-            <button className="save-btn muted" type="button" disabled>Ask FF Admin to add a new user</button>
-          </div>
-          {canShowAccessTable ? (
-            <>
-              {appAdminContaminationRows.length > 0 ? (
-                <div className="access-warnings">
-                  <span className="label">FF Admin contamination</span>
-                  <ul>
-                    {appAdminContaminationRows.map((row) => (
-                      <li key={`${row.target_kind}-${row.target_id}`}>{row.email ?? row.target_id} can only be canceled or cleared here.</li>
+            {canShowAccessTable ? (
+              <>
+                {appAdminContaminationRows.length > 0 ? (
+                  <div className="access-warnings">
+                    <span className="label">FF Admin contamination</span>
+                    <ul>
+                      {appAdminContaminationRows.map((row) => (
+                        <li key={`${row.target_kind}-${row.target_id}`}>{row.email ?? row.target_id} can only be canceled or cleared here.</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {missingEmailRows.length > 0 ? (
+                  <div className="access-warnings">
+                    <span className="label">Needs profile email</span>
+                    <ul>
+                      {missingEmailRows.map((row) => <li key={row.target_id}>{row.display_name ?? row.target_id}</li>)}
+                    </ul>
+                  </div>
+                ) : null}
+                {normalAccessRows.length === 0 ? (
+                  <p className="panel-empty-copy">No customer users have access yet.</p>
+                ) : (
+                  <div className="access-rows" role="list">
+                    <div className="access-rows-head" aria-hidden="true">
+                      <span>Person · Email</span>
+                      <span>Status</span>
+                      <span>Role</span>
+                      <span>Owner codes</span>
+                      <span aria-hidden="true"></span>
+                    </div>
+                    {accessDrawerRows.map((row) => (
+                      <AccessDrawer
+                        key={`${row.target_kind}-${row.target_id}`}
+                        row={row}
+                        companyId={companyId}
+                        ownerCodes={ownerCodes}
+                        viewerId={userData.user.id}
+                      />
                     ))}
-                  </ul>
-                </div>
-              ) : null}
-              {missingEmailRows.length > 0 ? (
-                <div className="access-warnings">
-                  <span className="label">Needs profile email</span>
-                  <ul>
-                    {missingEmailRows.map((row) => <li key={row.target_id}>{row.display_name ?? row.target_id}</li>)}
-                  </ul>
-                </div>
-              ) : null}
-              {normalAccessRows.length === 0 ? (
-                <p className="panel-empty-copy">No customer users have access yet.</p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="panel-empty-copy">Customer access is hidden until it can be loaded safely.</p>
+            )}
+          </section>
+
+        </details>
+        <details open={Boolean(searchParams?.message)}>
+          <summary><Tags /> Owner-code assignments <small>{coverageLabel}</small></summary>
+          <section className="stack-panel" aria-labelledby="owner-code-heading">
+            <div className="stack-panel-head">
+              <div className="stack-panel-head-text">
+                <span className="label">Workbook owner codes</span>
+                <h2 id="owner-code-heading">Owner-code assignments</h2>
+                <div className="meta">Click a row to review the mapped person and records.</div>
+              </div>
+              <div className="owner-code-head-actions">
+                <span className="head-meta">{coverageLabel}</span>
+                <form action={createOwnerCode} className="owner-code-create-form">
+                  <input type="hidden" name="companyId" value={companyId} />
+                  <label htmlFor="settings-owner-code">Add owner code</label>
+                  <input id="settings-owner-code" name="ownerCode" type="text" maxLength={48} placeholder="SN or SN/BJ" />
+                  <button type="submit">Add</button>
+                </form>
+              </div>
+            </div>
+            {showFfAdminNote ? (
+              <p className="ff-admin-note">FF admins can inspect this workspace from the admin console. They are not customer workspace users.</p>
+            ) : null}
+            {canShowOwnerRows ? (
+              ownerDrawerRows.length === 0 ? (
+                <p className="panel-empty-copy">No owner initials found.</p>
               ) : (
-                <div className="access-rows" role="list">
-                  <div className="access-rows-head" aria-hidden="true">
-                    <span>Person · Email</span>
+                <div className="owner-rows" role="list">
+                  <div className="owner-rows-head" aria-hidden="true">
+                    <span>Owner code</span>
+                    <span>Records</span>
+                    <span>Mapped person · Login email</span>
                     <span>Status</span>
-                    <span>Role</span>
-                    <span>Owner codes</span>
                     <span aria-hidden="true"></span>
                   </div>
-                  {accessDrawerRows.map((row) => (
-                    <AccessDrawer
-                      key={`${row.target_kind}-${row.target_id}`}
+                  {ownerDrawerRows.map((row) => (
+                    <OwnerDrawer
+                      key={row.code}
                       row={row}
                       companyId={companyId}
-                      ownerCodes={ownerCodes}
-                      viewerId={userData.user.id}
+                      mappingTargets={ownerCodeMappingTargets}
                     />
                   ))}
                 </div>
-              )}
-            </>
-          ) : (
-            <p className="panel-empty-copy">Customer access is hidden until it can be loaded safely.</p>
-          )}
-        </section>
+              )
+            ) : (
+              <p className="panel-empty-copy">Owner-code rows are hidden until mapping can be loaded safely.</p>
+            )}
+          </section>
 
-        <section className="stack-panel" aria-labelledby="settings-reminder-heading">
-          <div className="stack-panel-head">
-            <div className="stack-panel-head-text">
-              <span className="label">Workspace</span>
-              <h2 id="settings-reminder-heading">Reminder coverage</h2>
+        </details>
+        <h2>Compliance</h2>
+        <Link href="/settings/lists"><ListChecks /> Vessels and reference lists <ArrowUpRight /></Link>
+        <details>
+          <summary><Bell /> Email reminders</summary>
+          <Link className="secondary-link" href="/reminders">Open reminder queue and send log →</Link>
+          <section className="stack-panel" aria-labelledby="settings-reminder-heading">
+            <div className="stack-panel-head">
+              <div className="stack-panel-head-text">
+                <span className="label">Workspace</span>
+                <h2 id="settings-reminder-heading">Reminder coverage</h2>
+              </div>
             </div>
-          </div>
-          <dl className="reminder-metrics">
-            <div><dt>Active rules</dt><dd>{activeRules?.length ?? 'Needs verification'}</dd></div>
-            <div><dt>Inactive rules</dt><dd>{reminderRules ? reminderRules.length - (activeRules?.length ?? 0) : 'Needs verification'}</dd></div>
-            <div><dt>Additional recipients</dt><dd>{additionalRecipients ?? 'Needs verification'}</dd></div>
+            <dl className="reminder-metrics">
+              <div><dt>Active rules</dt><dd>{activeRules?.length ?? 'Needs verification'}</dd></div>
+              <div><dt>Inactive rules</dt><dd>{reminderRules ? reminderRules.length - (activeRules?.length ?? 0) : 'Needs verification'}</dd></div>
+              <div><dt>Additional recipients</dt><dd>{additionalRecipients ?? 'Needs verification'}</dd></div>
+            </dl>
+            <p className="stack-panel-foot">Reminder rules are managed on individual compliance items so instructions and recipients stay tied to the work.</p>
+          </section>
+        </details>
+        <Link href="/settings/import"><FileUp /> Import records <ArrowUpRight /></Link>
+        <h2>Workspace</h2>
+        <details>
+          <summary><Building2 /> Company information <small>{countsVerified ? `${total} records` : 'Needs verification'}</small></summary>
+          <dl className="summary-strip" aria-label="Workspace summary">
+            {summaryCells.map((cell) => (
+              <div className={`summary-cell${cell.needsVerification ? ' needs-verification' : ''}`} key={cell.label}>
+                <dt>{cell.label}</dt>
+                <dd className={cell.small ? 'text' : undefined}>{cell.value}{cell.detail && <small>{cell.detail}</small>}</dd>
+              </div>
+            ))}
           </dl>
-          <p className="stack-panel-foot">Reminder rules are managed on individual compliance items so instructions and recipients stay tied to the work.</p>
-        </section>
+
+        </details>
       </main>
     </div>
   );

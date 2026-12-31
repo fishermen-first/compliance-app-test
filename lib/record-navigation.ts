@@ -1,5 +1,5 @@
 const origins = new Map([
-  ['/', 'Dashboard'], ['/items', 'Compliance records'], ['/work', 'All work'],
+  ['/', 'Dashboard'], ['/items', 'Compliance records'], ['/work', 'Work queue'],
   ['/calendar', 'Schedule'], ['/completed', 'Completed']
 ]);
 

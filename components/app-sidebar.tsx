@@ -1,37 +1,19 @@
+import { NavigationToggle } from '@/components/navigation-toggle';
 import Link from 'next/link';
-import { Archive, Bell, CalendarDays, ClipboardList, HelpCircle, ListChecks, ListTodo, LogOut, Settings, ShieldCheck, UploadCloud } from 'lucide-react';
+import { LayoutDashboard, CalendarDays, ClipboardList, HelpCircle, ListChecks, ListTodo, LogOut, Settings, ShieldCheck } from 'lucide-react';
 import { signOut } from '@/app/actions/auth';
 
 const navSections = [
-  {
-    label: 'Overview',
-    items: [
-      { label: 'Dashboard', description: 'Compliance + task overview', icon: ClipboardList, href: '/' }
-    ]
-  },
-  {
-    label: 'Your work',
-    items: [
-      { label: 'All work', description: 'Tasks and compliance queue', icon: ClipboardList, href: '/work' },
-      { label: 'Tasks', description: 'Personal and assigned to-dos', icon: ListTodo, href: '/tasks' }
-    ]
-  },
-  {
-    label: 'Compliance',
-    items: [
-      { label: 'Compliance records', description: 'All requirements and deadlines', icon: ListChecks, href: '/items' },
-      { label: 'Compliance schedule', description: 'Plan start and expiration dates', icon: CalendarDays, href: '/calendar' },
-      { label: 'Completed records', description: 'Finished compliance history', icon: Archive, href: '/completed' },
-      { label: 'Reminder center', description: 'Schedules and delivery activity', icon: Bell, href: '/reminders' }
-    ]
-  },
-  {
-    label: 'Workspace',
-    items: [
-      { label: 'Import records', description: 'Upload and review a workbook', icon: UploadCloud, href: '/settings/import', ownerOnly: true },
-      { label: 'Workspace settings', description: 'People, vessels, and lists', icon: Settings, href: '/settings' }
-    ]
-  }
+  { label: 'Overview', items: [{ label: 'Dashboard', icon: LayoutDashboard, href: '/' }] },
+  { label: 'Your work', items: [
+    { label: 'Work queue', icon: ClipboardList, href: '/work' },
+    { label: 'Tasks', icon: ListTodo, href: '/tasks' }
+  ] },
+  { label: 'Compliance', items: [
+    { label: 'Records', icon: ListChecks, href: '/items' },
+    { label: 'Schedule', icon: CalendarDays, href: '/calendar' }
+  ] },
+  { label: 'Workspace', items: [{ label: 'Settings', icon: Settings, href: '/settings' }] }
 ];
 
 function initials(name: string) {
@@ -60,6 +42,8 @@ export function AppSidebar({
   isAppAdmin?: boolean;
   activePath?: string;
 }) {
+  const current = activePath === '/completed' ? '/items'
+    : activePath === '/reminders' || activePath.startsWith('/settings/') ? '/settings' : activePath;
   const displayName = userName || userEmail || 'Workspace user';
 
   return (
@@ -71,23 +55,23 @@ export function AppSidebar({
           <strong>{companyName}</strong>
           {userRole ? <small>{userRole.replaceAll('_', ' ')}</small> : null}
         </div>
+        <NavigationToggle key={activePath} />
       </div>
 
-      <nav className="side-nav" aria-label="Application navigation">
+      <nav id="workspace-nav" className="side-nav" aria-label="Application navigation">
         {navSections.map((section) => (
           <section className="side-nav-section" aria-labelledby={`side-nav-${section.label.toLowerCase().replaceAll(' ', '-')}`} key={section.label}>
             <h2 id={`side-nav-${section.label.toLowerCase().replaceAll(' ', '-')}`}>{section.label}</h2>
-            {section.items.filter((item) => !('ownerOnly' in item) || userRole === 'Owner').map((item) => {
+            {section.items.map((item) => {
               const Icon = item.icon;
               const isDashboard = item.href === '/';
               return (
-                <Link className={activePath === item.href ? 'active' : ''} href={isDashboard ? '/?owner=mine' : item.href} key={item.label}>
+                <Link aria-current={current === item.href ? 'page' : undefined} className={current === item.href ? 'active' : ''} href={isDashboard ? '/?owner=mine' : item.href} key={item.label}>
                   <Icon aria-hidden="true" />
                   <span className="side-nav-copy">
                     <strong>{item.label}</strong>
-                    <small>{isDashboard ? 'Your work needing attention' : item.description}</small>
                   </span>
-                  {isDashboard && typeof personalAttentionCount === 'number' ? <b aria-label={`${personalAttentionCount} items needing your attention`} title={`${personalAttentionCount} items needing your attention`}>{personalAttentionCount}</b> : null}
+                  {item.href === '/work' && typeof personalAttentionCount === 'number' ? <b aria-label={`${personalAttentionCount} items needing your attention`} title={`${personalAttentionCount} items needing your attention`}>{personalAttentionCount}</b> : null}
                 </Link>
               );
             })}
