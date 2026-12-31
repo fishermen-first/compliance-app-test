@@ -7,6 +7,7 @@ const tabs = [
   ['users', 'Users'],
   ['codes', 'Owner codes'],
   ['import', 'Workbook'],
+  ['records', 'Records'],
   ['settings', 'Settings']
 ];
 

@@ -9,10 +9,11 @@ import { getReferenceLists } from '@/lib/reference-lists';
 import { createClient } from '@/lib/supabase/server';
 
 type AdminItemDetailPageProps = {
+  searchParams?: { q?: string; view?: string; page?: string };
   params: { id: string; itemId: string };
 };
 
-export default async function AdminItemDetailPage({ params }: AdminItemDetailPageProps) {
+export default async function AdminItemDetailPage({ params, searchParams }: AdminItemDetailPageProps) {
   const supabase = createClient();
   const { data: userData } = await supabase.auth.getUser();
 
@@ -24,6 +25,12 @@ export default async function AdminItemDetailPage({ params }: AdminItemDetailPag
 
   const companyId = params.id;
   const itemId = params.itemId;
+  const filters = new URLSearchParams();
+  for (const key of ['q', 'view', 'page'] as const) {
+    const value = searchParams?.[key];
+    if (typeof value === 'string' && value) filters.set(key, value);
+  }
+  const recordsHref = `/admin/customers/${companyId}/records${filters.size ? '?' + filters : ''}#record-${itemId}`;
 
   const [{ data: company }, { data: rawItem }, { data: history }, { data: reminderRules }, { data: recipients }, { data: reminderLogs }, { data: vessels }, { data: ownerCodes }, referenceLists] = await Promise.all([
     supabase.from('companies').select('id, name, timezone').eq('id', companyId).maybeSingle(),
@@ -77,9 +84,9 @@ export default async function AdminItemDetailPage({ params }: AdminItemDetailPag
   return (
     <main className="admin-console admin-detail-console">
       <aside className="admin-rail">
-        <Link className="admin-back-link" href={`/admin/customers/${companyId}/users`}>
+        <Link className="admin-back-link" href={recordsHref}>
           <ArrowLeft aria-hidden="true" />
-          Customer users
+          Company records
         </Link>
         <div className="admin-rail-footer">
           <span>Workspace</span>
@@ -93,7 +100,7 @@ export default async function AdminItemDetailPage({ params }: AdminItemDetailPag
       <section className="admin-workspace">
         <header className="admin-topbar admin-setup-topbar">
           <div>
-            <p className="eyebrow">FF Admin item review</p>
+            <p className="eyebrow">FF Admin record review</p>
             <h1>{company.name}</h1>
           </div>
           <span className="admin-subtle-pill">{company.timezone}</span>
@@ -115,8 +122,8 @@ export default async function AdminItemDetailPage({ params }: AdminItemDetailPag
           canCompleteItem
           canEditCore
           canManageReminders
-          backHref={`/admin/customers/${companyId}/users`}
-          backLabel="Back to customer users"
+          backHref={recordsHref}
+          backLabel="Back to records"
           itemPathPrefix={`/admin/companies/${companyId}/items`}
           referenceListHref={`/admin/customers/${companyId}/lists`}
         />

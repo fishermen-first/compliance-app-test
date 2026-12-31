@@ -524,3 +524,49 @@ test('schedule scopes dated tasks by login even without mappings and keeps code 
     assert.doesNotMatch(records.html, /Check permit/);
   }
 });
+
+test('FF Admin records require admin access and keep search and archives within the selected company', async () => {
+  let admin = false;
+  let reads = 0;
+  let query = '';
+  const client = {
+    rpc(name) { assert.equal(name, 'is_app_admin'); return { data: admin }; },
+    from(table) {
+      assert.equal(table, 'companies');
+      return { select: () => ({ eq(key, id) {
+        assert.deepEqual([key, id], ['id', 'fleet']);
+        return { maybeSingle: () => ({ data: { timezone: 'UTC' } }) };
+      } }) };
+    }
+  };
+  const Page = loader({
+    '@/lib/supabase/server': { createClient: () => client },
+    'next/navigation': { redirect: () => { throw Error('denied'); }, useSearchParams: () => new URLSearchParams(query) },
+    'next/link': ({ href, children }) => React.createElement('a', { href }, children),
+    '@/lib/customer-data': {
+      getCustomerItems(id, options) {
+        reads++;
+        assert.equal(id, 'fleet');
+        assert.equal(options.includeArchived, true);
+        return [item('Permit', { item_number: 'HP-123', expiration_date: '2020-01-01' }),
+          item('Safety'), item('Retired', { archived_at: today })];
+      },
+      itemVessel: () => 'North Star'
+    }
+  })('@/app/admin/customers/[customerId]/records/page').default;
+  const render = async () => renderToStaticMarkup(await Page({ params: { customerId: 'fleet' } }));
+  await assert.rejects(render, /denied/);
+  assert.equal(reads, 0);
+  admin = true;
+  query = 'q=north+123';
+  const filtered = await render();
+  assert.match(filtered, /\/admin\/companies\/fleet\/items\/Permit\?q=north\+123/);
+  assert.match(filtered, /Overdue/);
+  assert.doesNotMatch(filtered, /Safety|Retired/);
+  query = 'view=archived';
+  const archived = await render();
+  assert.match(archived, /Retired\?view=archived/);
+  assert.doesNotMatch(archived, /Permit|Safety/);
+  query = 'q=missing';
+  assert.match(await render(), /No matching records/);
+});
