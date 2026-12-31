@@ -220,14 +220,8 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
           userEmail={userData.user.email}
           activePath="/settings"
         />
-        <main className="settings-setup-page">
-          <header className="page-header">
-            <p className="eyebrow">Settings</p>
-            <h1>Reference lists</h1>
-            <p className="page-intro">Manage the canonical agencies, vessels, contacts, and groups used by imports and reminders.</p>
-          </header>
-          <Link className="secondary-link" href="/reminders">Email reminders</Link>
-          <ReferenceListsPanel data={referenceLists} redirectTo="/settings" message={searchParams?.message} />
+        <main className="settings-setup-page personal-lists">
+          <ReferenceListsPanel compact data={referenceLists} redirectTo="/settings" message={searchParams?.message} />
         </main>
       </div>
     );

@@ -59,6 +59,7 @@ type ReferenceListsPanelProps = {
   data: ReferenceListsData;
   redirectTo: string;
   message?: string | null;
+  compact?: boolean;
   ffAdminInspecting?: boolean;
 };
 
@@ -575,20 +576,25 @@ function RemoveVesselModal({
   );
 }
 
-export function ReferenceListsPanel({ data, redirectTo, message, ffAdminInspecting = false }: ReferenceListsPanelProps) {
+export function ReferenceListsPanel({ data, redirectTo, message, compact = false, ffAdminInspecting = false }: ReferenceListsPanelProps) {
   const [activeTab, setActiveTab] = useState<ActiveTab>('agencies');
   const [modal, setModal] = useState<Modal>(null);
   const totalContacts = data.contacts.length + data.groups.length;
 
   return (
     <section className="stack-panel reference-lists-panel ref-page" aria-labelledby="reference-lists-heading">
-      <div className="stack-panel-head reference-head">
+      {compact ? (
+        <div className="personal-reference-heading">
+          <h1 id="reference-lists-heading">Reference lists</h1>
+          <p>Changes here apply to everyone in your workspace.</p>
+        </div>
+      ) : <div className="stack-panel-head reference-head">
         <div className="stack-panel-head-text">
           <span className="label">Master data</span>
           <h2 id="reference-lists-heading">Reference lists</h2>
           <p>The canonical names behind every dropdown in this workspace. Fix a name once here and it is fixed everywhere - imports propose new values, they never invent them.</p>
         </div>
-      </div>
+      </div>}
       {ffAdminInspecting ? (
         <div className="role-banner ref-inspector-banner">FF Admin inspecting workspace - changes still write to this customer.</div>
       ) : null}

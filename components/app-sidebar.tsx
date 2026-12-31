@@ -3,6 +3,12 @@ import Link from 'next/link';
 import { LayoutDashboard, CalendarDays, ClipboardList, HelpCircle, ListChecks, ListTodo, LogOut, Settings, ShieldCheck } from 'lucide-react';
 import { signOut } from '@/app/actions/auth';
 
+const userLabels: Record<string, string> = {
+  '/tasks': 'My tasks',
+  '/calendar': 'My schedule',
+  '/settings': 'Reference lists'
+};
+
 const navSections = [
   { label: 'Overview', items: [{ label: 'Dashboard', icon: LayoutDashboard, href: '/' }] },
   { label: 'Your work', items: [
@@ -61,7 +67,7 @@ export function AppSidebar({
       <nav id="workspace-nav" className="side-nav" aria-label="Application navigation">
         {navSections.map((section) => (
           <section className="side-nav-section" aria-labelledby={`side-nav-${section.label.toLowerCase().replaceAll(' ', '-')}`} key={section.label}>
-            <h2 id={`side-nav-${section.label.toLowerCase().replaceAll(' ', '-')}`}>{section.label}</h2>
+            <h2 id={`side-nav-${section.label.toLowerCase().replaceAll(' ', '-')}`}>{userRole === 'User' && section.label === 'Your work' ? 'My work' : section.label}</h2>
             {section.items.map((item) => {
               const Icon = item.icon;
               const isDashboard = item.href === '/';
@@ -69,7 +75,7 @@ export function AppSidebar({
                 <Link aria-current={current === item.href ? 'page' : undefined} className={current === item.href ? 'active' : ''} href={isDashboard ? '/?owner=mine' : item.href} key={item.label}>
                   <Icon aria-hidden="true" />
                   <span className="side-nav-copy">
-                    <strong>{item.label}</strong>
+                    <strong>{userRole === 'User' ? userLabels[item.href] ?? item.label : item.label}</strong>
                   </span>
                   {item.href === '/work' && typeof personalAttentionCount === 'number' ? <b aria-label={`${personalAttentionCount} items needing your attention`} title={`${personalAttentionCount} items needing your attention`}>{personalAttentionCount}</b> : null}
                 </Link>

@@ -193,9 +193,10 @@ test('record origins retain filters and anchors only on allowed workspace routes
   assert.match(link, /from=%2Fwork%3Fpage%3D2%23record-123/);
 });
 
-async function renderRecords(rows, searchParams, role = 'owner', page = 'items') {
+async function renderRecords(rows, searchParams, role = 'owner', page = 'items', mapped = true) {
   const schedule = page === 'calendar';
   const Page = loader({
+    '@/lib/fetch-all-rows': { fetchAllRows: async () => [] },
     '@/lib/compliance': schedule ? { ...compliance, workspaceToday: () => today } : compliance,
     'next/navigation': { usePathname: () => '/' + page, useSearchParams: () => new URLSearchParams(searchParams) },
     'next/link': ({ href, children }) => React.createElement('a', { href }, children),
@@ -204,7 +205,7 @@ async function renderRecords(rows, searchParams, role = 'owner', page = 'items')
     '@/lib/customer-data': {
       getCustomerContext: () => ({ membership: { role, company_id: 'company' }, user: {} }),
       getCustomerItems: (_, options) => options?.includeArchived ? rows : rows.filter(row => !row.archived_at), itemVessel: () => 'Office',
-      getCompanyOwnerCodes: () => [{ code: 'ES', is_assigned_to_current_user: true }]
+      getCompanyOwnerCodes: () => [{ code: 'ES', is_assigned_to_current_user: mapped }]
     }
   })(`@/app/${page}/page`).default;
   return renderToStaticMarkup(await Page({ searchParams }));
@@ -386,4 +387,80 @@ test('records default to five data columns and keep the completed proof view rea
     ['item', 'vessel', 'owner', 'expiration', 'status']);
   assert.match(html, /href="\/completed">Completed/);
   assert.match(html, /view=archived/);
+});
+
+test('User record scope respects supporting assignments, archive state and dashboard scope', async () => {
+  const rows = [
+    item('Primary'), item('Shared', { owner_current: 'XX', owner_codes: ['XX', 'ES'] }),
+    item('Elsewhere', { owner_current: 'XX', owner_codes: ['XX'] }),
+    item('Old', { archived_at: today })
+  ];
+  const mine = await renderRecords(rows, {}, 'office_user');
+  assert.match(mine, /Assigned to me: 3 · 2 non-archived · 1 archived/);
+  assert.match(mine, /Primary/);
+  assert.match(mine, /Shared/);
+  assert.doesNotMatch(mine, /Elsewhere|data-column="owner"|Assigned to:/);
+  assert.match(await renderRecords(rows, { view: 'archived' }, 'office_user'), /Old/);
+  const all = await renderRecords(rows, { collection: 'all' }, 'office_user');
+  assert.match(all, /Elsewhere/);
+  assert.match(all, /Read only/);
+  assert.match(all, /completed\?collection=all/);
+  assert.match(all, /view=archived&amp;collection=all/);
+  assert.doesNotMatch(await renderRecords(rows, {}, 'owner'), /My records/);
+});
+
+test('User completed history and CSV retain the selected assignment scope', async () => {
+  const rows = [item('PersonalProof', {status:'complete'}), item('TeamProof', {status:'complete',owner_codes:['XX'],owner_current:'XX'})];
+  const mine = await renderRecords(rows, {}, 'office_user', 'completed');
+  assert.match(mine, /PersonalProof/);
+  assert.doesNotMatch(mine, /TeamProof|data-label="Assigned to"/);
+  const all = await renderRecords(rows, {collection:'all'}, 'office_user', 'completed');
+  assert.match(all, /TeamProof/);
+  assert.match(all, /items\?collection=all/);
+});
+
+test('missing mappings preserve tasks and distinguish setup from a quiet queue', async () => {
+  const render = (tasks, missingAssignments) => renderToStaticMarkup(React.createElement(CombinedDashboard,
+    { ...props, fullQueue: false, canViewEveryone: false, complianceItems: [], tasks, missingAssignments }));
+  assert.match(render(props.tasks, true), /Unrelated task/);
+  assert.match(render([], true), /assignments haven’t been configured/);
+  assert.doesNotMatch(render([], true), /all caught up|Everyone/);
+  assert.match(render([], false), /all caught up/);
+  for (const page of ['calendar', 'items', 'completed']) {
+    const html = await renderRecords([item('PrivateRow')], {}, 'office_user', page, false);
+    assert.match(html, /assignments haven’t been configured/);
+    assert.doesNotMatch(html, /PrivateRow/);
+  }
+});
+
+test('personal work removes redundant identity controls while owner navigation remains available', () => {
+  const { AppSidebar } = uiLoad('@/components/app-sidebar');
+  const nav = userRole => renderToStaticMarkup(React.createElement(AppSidebar, { companyName:'Sample', userRole }));
+  assert.match(nav('User'), /My tasks.*My schedule.*Reference lists/);
+  assert.match(nav('Owner'), /Tasks.*Schedule.*Settings/);
+  const html = renderToStaticMarkup(React.createElement(CombinedDashboard, { ...props, canViewEveryone:false, ownerNames:{ES:'Repeated Name'}, complianceItems:[item('Permit',{status:'submitted'})] }));
+  assert.match(html, /My work queue/);
+  assert.doesNotMatch(html, /Repeated Name|Everyone/);
+});
+
+test('workspace work uses explicit mappings, including a supporting code, without losing personal tasks', async () => {
+  let mapped = false;
+  const { getWorkspaceWork } = loader({
+    '@/lib/supabase/server': { createClient: () => ({}) },
+    '@/lib/customer-data': {
+      getCustomerItems: () => [item('Elsewhere'), item('Shared', { owner_codes: ['ES', 'KT'] })],
+      getCompanyOwnerCodes: () => [{ code: 'KT', is_assigned_to_current_user: mapped }]
+    },
+    '@/lib/fetch-all-rows': { fetchAllRows: () => props.tasks }
+  })('@/lib/workspace-work');
+  const options = { role: 'office_user', userId: 'me', companyId: 'sample', requestedOwner: 'all' };
+  const before = await getWorkspaceWork(options);
+  assert.equal(before.missingAssignments, true);
+  assert.equal(before.showEveryone, false);
+  assert.equal(before.tasks.length, 1);
+  assert.deepEqual(before.complianceItems, []);
+  mapped = true;
+  const after = await getWorkspaceWork(options);
+  assert.equal(after.missingAssignments, false);
+  assert.deepEqual(after.manageableItemIds, ['Shared']);
 });

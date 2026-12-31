@@ -86,6 +86,7 @@ export default async function ItemDetailPage({ params, searchParams }: ItemDetai
       />
       <main className="workspace list-workspace item-detail-page">
         <ComplianceItemDetail
+          personal={membership.role === 'office_user'}
           workspaceDate={workspaceToday(company?.timezone || 'America/Los_Angeles')}
           item={item}
           history={(history ?? []) as any}

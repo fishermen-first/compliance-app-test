@@ -1,14 +1,16 @@
+import { AssignmentNotice } from '@/components/assignment-notice';
+import { RecordScope } from '@/components/record-scope';
 import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { Download } from 'lucide-react';
 import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
-import { formatDate } from '@/lib/compliance';
+import { formatDate, itemHasAnyOwnerCode } from '@/lib/compliance';
 import { getCompanyOwnerCodes, getCustomerContext, getCustomerItems, itemVessel } from '@/lib/customer-data';
 import { accessRoleLabel } from '@/lib/roles';
 
 type CompletedPageProps = {
-  searchParams?: { year?: string; owner?: string; vessel?: string; sort?: string; dir?: string };
+  searchParams?: { collection?: string; year?: string; owner?: string; vessel?: string; sort?: string; dir?: string };
 };
 
 type CompleteHistoryRow = {
@@ -34,7 +36,7 @@ function actorLabel(row: CompleteHistoryRow | undefined) {
 function completedHref(searchParams: CompletedPageProps['searchParams'], updates: Record<string, string | null | undefined>) {
   const params = new URLSearchParams();
 
-  for (const key of ['year', 'owner', 'vessel', 'sort', 'dir']) {
+  for (const key of ['year', 'owner', 'vessel', 'sort', 'dir', 'collection']) {
     const value = Object.prototype.hasOwnProperty.call(updates, key) ? updates[key] : searchParams?.[key as keyof NonNullable<CompletedPageProps['searchParams']>];
     if (value) params.set(key, value);
   }
@@ -64,7 +66,11 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
   const [items, ownerCodes] = await Promise.all([getCustomerItems(membership.company_id, { includeArchived: true }), getCompanyOwnerCodes(membership.company_id)]);
   const ownerNames = new Map(ownerCodes.map((owner) => [owner.code, owner.display_name ?? owner.code]));
   const assignedTo = (item: (typeof items)[number]) => item.owner_current ? ownerNames.get(item.owner_current) ?? item.owner_current : 'Unassigned';
-  const completedItems = items.filter((item) => item.status === 'complete');
+  const isUser = membership.role === 'office_user';
+  const mine = isUser && searchParams?.collection !== 'all';
+  const allScope = isUser && !mine;
+  const mapped = ownerCodes.filter(owner => owner.is_assigned_to_current_user).map(owner => owner.code);
+  const completedItems = items.filter(item => item.status === 'complete' && (!mine || itemHasAnyOwnerCode(item, mapped)));
   const completeHistory = completedItems.length > 0
     ? await fetchAllRows((from, to) => supabase
         .from('compliance_item_status_history')
@@ -87,7 +93,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
 
   const filtered = completedItems.filter((item) => {
     if (searchParams?.year && item.completed_at?.slice(0, 4) !== searchParams.year) return false;
-    if (searchParams?.owner && item.owner_current !== searchParams.owner) return false;
+    if (!mine && searchParams?.owner && item.owner_current !== searchParams.owner) return false;
     if (searchParams?.vessel && itemVessel(item) !== searchParams.vessel) return false;
     return true;
   });
@@ -145,31 +151,36 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
           </a>
         </header>
 
+        {isUser && <RecordScope mine={mine}
+          personalHref={completedHref(searchParams, { collection: undefined, owner: undefined })}
+          allHref={completedHref(searchParams, { collection: 'all', owner: undefined })} />}
+        {mine && !mapped.length && <AssignmentNotice />}
         <nav className="work-scope" aria-label="Record view">
-          <Link href="/items">Non-archived</Link>
-          <Link className="active" aria-current="page" href="/completed">Completed</Link>
-          <Link href="/items?view=archived">Archived</Link>
+          <Link href={allScope ? '/items?collection=all' : '/items'}>Non-archived</Link>
+          <Link className="active" aria-current="page" href={allScope ? '/completed?collection=all' : '/completed'}>Completed</Link>
+          <Link href={allScope ? '/items?view=archived&collection=all' : '/items?view=archived'}>Archived</Link>
         </nav>
         <section className="panel queue-filter-panel" aria-label="Completed filters">
           <details className="owner-fold" open={Boolean(searchParams?.year || searchParams?.owner || searchParams?.vessel)}>
             <summary>Filters</summary>
             <form className="completed-filter-bar" action="/completed">
+              {allScope && <input type="hidden" name="collection" value="all" />}
               <input type="hidden" name="sort" value={sort} />
               <input type="hidden" name="dir" value={dir} />
               <label>Year<select name="year" defaultValue={searchParams?.year ?? ''}>
                 <option value="">All years</option>
                 {years.map(year => <option key={year}>{year}</option>)}
               </select></label>
-              <label>Owner<select name="owner" defaultValue={searchParams?.owner ?? ''}>
+              {!mine && <label>Owner<select name="owner" defaultValue={searchParams?.owner ?? ''}>
                 <option value="">All owners</option>
                 {owners.map(owner => <option key={owner} value={owner}>{ownerNames.get(owner) ?? owner}</option>)}
-              </select></label>
+              </select></label>}
               <label>Vessel<select name="vessel" defaultValue={searchParams?.vessel ?? ''}>
                 <option value="">All vessels</option>
                 {vessels.map(vessel => <option key={vessel}>{vessel}</option>)}
               </select></label>
               <button className="secondary-action" type="submit">Apply</button>
-              <Link href="/completed">Clear</Link>
+              <Link href={allScope ? '/completed?collection=all' : '/completed'}>Clear</Link>
             </form>
           </details>
         </section>
@@ -188,7 +199,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
                 <tr>
                   <th><SortHeader dir={dir} label="Item" searchParams={searchParams} sort={sort} sortKey="item" /></th>
                   <th><SortHeader dir={dir} label="Vessel" searchParams={searchParams} sort={sort} sortKey="vessel" /></th>
-                  <th><SortHeader dir={dir} label="Assigned to" searchParams={searchParams} sort={sort} sortKey="owner" /></th>
+                  {!mine && <th><SortHeader dir={dir} label="Assigned to" searchParams={searchParams} sort={sort} sortKey="owner" /></th>}
                   <th><SortHeader dir={dir} label="Completed" searchParams={searchParams} sort={sort} sortKey="completed" /></th>
                   <th><SortHeader dir={dir} label="By" searchParams={searchParams} sort={sort} sortKey="by" /></th>
                   <th>Final note</th>
@@ -197,14 +208,14 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
               </thead>
               <tbody>
                 {sorted.length === 0 ? (
-                  <tr><td colSpan={7}><div className="empty-state"><h3>No completed records in this view</h3><p>Completed items will appear here once work is marked complete.</p></div></td></tr>
+                  <tr><td colSpan={mine ? 6 : 7}><div className="empty-state"><h3>No completed records in this view</h3><p>Completed items will appear here once work is marked complete.</p></div></td></tr>
                 ) : sorted.map((item) => {
                   const history = historyByItem.get(item.id);
                   return (
                     <tr key={item.id}>
                       <td><RecordLink className="item-link" href={`/items/${item.id}`}>{item.item_name}</RecordLink>{item.archived_at ? <small className="workflow-row-note">Archived · {item.archive_reason}</small> : null}</td>
                       <td data-label="Vessel">{itemVessel(item)}</td>
-                      <td data-label="Assigned to"><span className="own-chip">{assignedTo(item)}</span></td>
+                      {!mine && <td data-label="Assigned to"><span className="own-chip">{assignedTo(item)}</span></td>}
                       <td data-label="Completed">{formatDate(item.completed_at)}</td>
                       <td data-label="By">{actorLabel(history)}</td>
                       <td data-label="Final note"><span className="cell-note">{item.status_notes ?? history?.notes ?? 'No final note'}</span></td>

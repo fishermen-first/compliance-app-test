@@ -1,3 +1,5 @@
+import { AssignmentNotice } from '@/components/assignment-notice';
+import { RecordScope } from '@/components/record-scope';
 import { columnParam, recordPage } from '@/lib/record-navigation';
 import { summarizeAttention } from '@/lib/attention';
 import { RecordLink } from '@/components/record-link';
@@ -24,6 +26,7 @@ type ItemsPageProps = {
     columns?: string;
     card?: string;
     scope?: string;
+    collection?: string;
     page?: string;
   };
 };
@@ -61,7 +64,7 @@ function selectedColumns(value?: string) {
 function itemsHref(searchParams: ItemsPageProps['searchParams'], updates: Record<string, string | null | undefined>) {
   const params = new URLSearchParams();
 
-  for (const key of ['q', 'view', 'status', 'owner', 'vessel', 'area', 'sort', 'dir', 'columns', 'card', 'scope', 'page']) {
+  for (const key of ['q', 'view', 'status', 'owner', 'vessel', 'area', 'sort', 'dir', 'columns', 'card', 'scope', 'collection', 'page']) {
     const value = Object.prototype.hasOwnProperty.call(updates, key) ? updates[key] : searchParams?.[key as keyof NonNullable<ItemsPageProps['searchParams']>];
     if (value) params.set(key, value);
   }
@@ -125,12 +128,12 @@ function SortHeader({ column, searchParams, sort, dir }: { column: { key: Column
   );
 }
 
-function ColumnChooser({ searchParams, visibleColumns }: { searchParams: ItemsPageProps['searchParams']; visibleColumns: ColumnKey[] }) {
+function ColumnChooser({ searchParams, visibleColumns, mine }: { mine: boolean; searchParams: ItemsPageProps['searchParams']; visibleColumns: ColumnKey[] }) {
   return (
     <details className="column-menu">
       <summary><Columns3 aria-hidden="true" /> Columns</summary>
       <div className="colpop">
-        {columns.map((column) => {
+        {columns.filter(column => !mine || column.key !== 'owner').map((column) => {
           const nextColumns = visibleColumns.includes(column.key)
             ? visibleColumns.filter((key) => key !== column.key)
             : [...visibleColumns, column.key];
@@ -188,18 +191,26 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
     getCustomerItems(membership.company_id, { includeArchived: true }),
     getCompanyOwnerCodes(membership.company_id)
   ]);
-  const nonArchived = workspaceItems.filter((item) => !item.archived_at);
+  const isUser = membership.role === 'office_user';
+  const mine = isUser && (searchParams?.collection !== 'all' || Boolean(searchParams?.card));
+  const mappedCodes = ownerCodes.filter((owner) => owner.is_assigned_to_current_user).map((owner) => owner.code);
+  const collection = mine ? workspaceItems.filter(item => itemHasAnyOwnerCode(item, mappedCodes)) : workspaceItems;
+  const nonArchived = collection.filter(item => !item.archived_at);
   const today = workspaceToday(company?.timezone || 'America/Los_Angeles');
   const view = ['snoozed', 'awaiting', 'archived'].includes(searchParams?.view ?? '') ? searchParams!.view! : 'all';
-  const allItems = view === 'archived' ? workspaceItems : nonArchived;
-  const mappedCodes = ownerCodes.filter((owner) => owner.is_assigned_to_current_user).map((owner) => owner.code);
+  const allItems = view === 'archived' ? collection : nonArchived;
+  const switchScope = (collection?: string) => itemsHref(searchParams, {
+    collection, scope: undefined, card: undefined, owner: undefined, page: undefined
+  });
   const canManageItem = (item: ComplianceItem) => membership.role === 'owner' || (membership.role === 'office_user' && itemHasAnyOwnerCode(item, mappedCodes));
   const canCreateItems = canCreateComplianceItems(membership.role);
   const owners = ownerCodes.map((owner) => owner.code).sort();
   const vessels = Array.from(new Set(allItems.map(itemVessel))).sort();
   const sort = sortKeys.has(searchParams?.sort as SortKey) ? searchParams?.sort as SortKey : 'status';
   const dir = searchParams?.dir === 'desc' ? 'desc' : 'asc';
-  const visibleColumns = selectedColumns(searchParams?.columns);
+  const chosen = selectedColumns(searchParams?.columns);
+  const personalColumns = chosen.filter(column => column !== 'owner');
+  const visibleColumns: ColumnKey[] = mine ? (personalColumns.length ? personalColumns : ['item']) : chosen;
   const q = (searchParams?.q ?? '').trim().toLowerCase();
   const card = searchParams?.card;
   const everyone = searchParams?.scope === 'all' && ['owner', 'office_admin'].includes(membership.role);
@@ -218,7 +229,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
       if (!matchesSearch(q, [item.item_name, itemVessel(item), item.item_number])) return false;
     }
     if (!matchesComplianceStatus(item, searchParams?.status, today)) return false;
-    if (searchParams?.owner && !itemHasAnyOwnerCode(item, [searchParams.owner])) return false;
+    if (!mine && searchParams?.owner && !itemHasAnyOwnerCode(item, [searchParams.owner])) return false;
     if (searchParams?.vessel && itemVessel(item) !== searchParams.vessel) return false;
     return true;
   }), sort, dir, today);
@@ -247,7 +258,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
         <header className="list-header">
           <div>
             <h1>Records</h1>
-            <p>Workspace total: {workspaceItems.length} · {nonArchived.length} non-archived · {workspaceItems.length - nonArchived.length} archived</p>
+            <p>{mine ? 'Assigned to me' : 'Workspace total'}: {collection.length} · {nonArchived.length} non-archived · {collection.length - nonArchived.length} archived</p>
           </div>
           <div className="header-action-row">
             {canCreateItems ? (
@@ -259,16 +270,18 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
           </div>
         </header>
 
+        {isUser && <RecordScope mine={mine} personalHref={switchScope()} allHref={switchScope('all')} />}
+        {mine && !mappedCodes.length && <AssignmentNotice />}
         {records !== allItems && <p>{card === 'due' ? 'Due soon' : 'Overdue compliance'} · {everyone ? 'Everyone' : 'Mine'} · Includes snoozed records. <Link href={itemsHref(searchParams, { card: undefined, scope: undefined, page: undefined })}>Clear dashboard filter</Link></p>}
         <nav className="work-scope" aria-label="Record view">
           <Link className={view !== 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: undefined, page: undefined })}>Non-archived</Link>
-          <Link href="/completed">Completed</Link>
+          <Link href={isUser && !mine ? '/completed?collection=all' : '/completed'}>Completed</Link>
           <Link className={view === 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: 'archived', page: undefined })}>Archived</Link>
         </nav>
         <section className="panel queue-filter-panel" aria-label="Item filters">
           <div className="queue-tools">
             <form action="/items" className="search-form">
-              {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns', 'card', 'scope'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
+              {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns', 'card', 'scope', 'collection'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
               <input name="q" defaultValue={searchParams?.q ?? ''} aria-label="Search compliance records" placeholder="Search records" />
               <button className="secondary-action" type="submit">Search</button>
             </form>
@@ -279,10 +292,10 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
                   {['all', 'snoozed', 'awaiting'].map((key) => <Link key={key} className={view === key ? 'active' : ''} href={itemsHref(searchParams, { view: key === 'all' ? undefined : key, page: undefined })}>{key === 'all' ? 'All' : key === 'snoozed' ? 'Snoozed' : 'Awaiting schedule'}</Link>)}
                 </FilterMenu>}
 
-                <FilterMenu label="Assigned to" selectedLabel={ownerLabel}>
+                {!mine && <FilterMenu label="Assigned to" selectedLabel={ownerLabel}>
                   <Link className={!searchParams?.owner ? 'active' : ''} href={itemsHref(searchParams, { owner: undefined, page: undefined })} scroll={false}>All owners</Link>
                   {owners.map((owner) => <Link className={searchParams?.owner === owner ? 'active' : ''} href={itemsHref(searchParams, { owner, page: undefined })} key={owner} scroll={false}>{owner}</Link>)}
-                </FilterMenu>
+                </FilterMenu>}
                 <FilterMenu label="Vessel" selectedLabel={vesselLabel}>
                   <Link className={!searchParams?.vessel ? 'active' : ''} href={itemsHref(searchParams, { vessel: undefined, page: undefined })} scroll={false}>All vessels</Link>
                   {vessels.map((vessel) => <Link className={searchParams?.vessel === vessel ? 'active' : ''} href={itemsHref(searchParams, { vessel, page: undefined })} key={vessel} scroll={false}>{vessel}</Link>)}
@@ -295,7 +308,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
             </details>
             <div className="table-tools">
               {(searchParams?.q || searchParams?.owner || searchParams?.vessel || searchParams?.status || view === 'snoozed' || view === 'awaiting') ? <Link className="secondary-link" href={itemsHref(searchParams, { q: undefined, view: view === 'archived' ? 'archived' : undefined, owner: undefined, vessel: undefined, status: undefined, page: undefined })} scroll={false}>Clear filters</Link> : null}
-              <ColumnChooser searchParams={searchParams} visibleColumns={visibleColumns} />
+              <ColumnChooser mine={mine} searchParams={searchParams} visibleColumns={visibleColumns} />
             </div>
           </div>
         </section>
@@ -331,7 +344,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
                 ) : pagedItems.map((item) => (
                   <tr key={item.id}>
                     {visibleColumns.map((column) => <ItemCell column={column} item={item} today={today} key={column} />)}
-                      <td>{canManageItem(item) ? <ItemQueueControls returnTo={itemsHref(searchParams, {})} itemId={item.id} itemName={item.item_name} archivedAt={item.archived_at} snoozedUntil={item.snoozed_until} snoozeReason={item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(item.status)} today={today} /> : null}</td>
+                      <td>{canManageItem(item) ? <ItemQueueControls secondaryArchive={isUser} returnTo={itemsHref(searchParams, {})} itemId={item.id} itemName={item.item_name} archivedAt={item.archived_at} snoozedUntil={item.snoozed_until} snoozeReason={item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(item.status)} today={today} /> : isUser ? <span className="read-only-tag">Read only</span> : null}</td>
                   </tr>
                 ))}
               </tbody>

@@ -25,5 +25,5 @@ export async function getWorkspaceWork({ companyId, userId, role, requestedOwner
     canViewEveryone ? supabase.rpc('get_workspace_task_members', { target_company_id: companyId }) : Promise.resolve({ data: [{ user_id: userId, full_name: fullName ?? null, email: email ?? null }], error: null })
   ]);
   if (memberResult.error) throw new Error(memberResult.error.message);
-  return { complianceItems, manageableItemIds, tasks: taskRows.map((row) => ({ ...row, compliance_items: Array.isArray(row.compliance_items) ? row.compliance_items[0] ?? null : row.compliance_items })) as DashboardTask[], members: (memberResult.data ?? []) as DashboardMember[], ownerCodes, canViewEveryone, showEveryone };
+  return { missingAssignments: role === 'office_user' && mappedOwnerCodes.length === 0, complianceItems, manageableItemIds, tasks: taskRows.map((row) => ({ ...row, compliance_items: Array.isArray(row.compliance_items) ? row.compliance_items[0] ?? null : row.compliance_items })) as DashboardTask[], members: (memberResult.data ?? []) as DashboardMember[], ownerCodes, canViewEveryone, showEveryone };
 }

@@ -6,6 +6,7 @@ import { setComplianceItemQueueState } from '@/app/actions/items';
 import { formatDate } from '@/lib/compliance';
 
 type Props = {
+  secondaryArchive?: boolean;
   itemId: string;
   itemName: string;
   itemPathPrefix?: string;
@@ -17,7 +18,7 @@ type Props = {
   today: string;
 };
 
-export function ItemQueueControls({ itemId, itemName, itemPathPrefix = '/items', returnTo, archivedAt, snoozedUntil, snoozeReason, isOpenItem, today }: Props) {
+export function ItemQueueControls({ secondaryArchive = false, itemId, itemName, itemPathPrefix = '/items', returnTo, archivedAt, snoozedUntil, snoozeReason, isOpenItem, today }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [action, setAction] = useState<'snooze' | 'archive'>('snooze');
   const snoozed = Boolean(snoozedUntil && snoozedUntil > today);
@@ -30,6 +31,7 @@ export function ItemQueueControls({ itemId, itemName, itemPathPrefix = '/items',
     dialog.current?.showModal();
   }
 
+  const archive = <button type="button" onClick={() => open('archive')} aria-label={`Archive ${itemName}`}>Archive</button>;
   return (
     <div className="item-queue-controls">
       {archivedAt ? (
@@ -38,7 +40,12 @@ export function ItemQueueControls({ itemId, itemName, itemPathPrefix = '/items',
         {isOpenItem ? snoozed ? (
           <SaveForm action={setComplianceItemQueueState}>{fields}<input type="hidden" name="queueAction" value="unsnooze" /><button type="submit">Unsnooze</button></SaveForm>
         ) : <button type="button" onClick={() => open('snooze')} aria-label={`Snooze ${itemName}`}>Snooze</button> : null}
-        <button type="button" onClick={() => open('archive')} aria-label={`Archive ${itemName}`}>Archive</button>
+        {secondaryArchive ? (
+          <details className="secondary-archive">
+            <summary aria-label={`More actions for ${itemName}`}>More</summary>
+            {archive}
+          </details>
+        ) : archive}
       </>}
       <dialog ref={dialog} className="workflow-dialog" aria-labelledby={`queue-dialog-${itemId}`}>
         <SaveForm key={action} action={setComplianceItemQueueState} success={action === 'snooze' ? 'Record snoozed.' : 'Record archived.'}>

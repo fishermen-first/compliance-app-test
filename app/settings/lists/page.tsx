@@ -86,6 +86,7 @@ export default async function SettingsListsPage({ searchParams }: SettingsListsP
     );
   }
 
+  const personal = membership.role === 'office_user';
   const referenceLists = await getReferenceLists(membership.company_id);
 
   return (
@@ -97,13 +98,13 @@ export default async function SettingsListsPage({ searchParams }: SettingsListsP
         userEmail={userData.user.email}
         activePath="/settings"
       />
-      <main className="settings-setup-page">
-        <header className="page-header">
+      <main className={personal ? 'settings-setup-page personal-lists' : 'settings-setup-page'}>
+        {!personal && <header className="page-header">
           <p className="eyebrow">Settings</p>
           <h1>Reference lists</h1>
           <p className="page-intro">Manage the canonical agencies, vessels, contacts, and groups used by imports and reminders.</p>
-        </header>
-        <ReferenceListsPanel data={referenceLists} redirectTo="/settings/lists" message={searchParams?.message} />
+        </header>}
+        <ReferenceListsPanel compact={personal} data={referenceLists} redirectTo="/settings/lists" message={searchParams?.message} />
       </main>
     </div>
   );

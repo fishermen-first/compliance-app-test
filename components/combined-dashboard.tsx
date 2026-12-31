@@ -1,3 +1,4 @@
+import { AssignmentNotice } from '@/components/assignment-notice';
 import { TaskDrawer } from '@/components/task-drawer';
 import { SaveForm } from '@/components/save-form';
 import { RecordLink } from '@/components/record-link';
@@ -66,6 +67,7 @@ export function CombinedDashboard({
   canViewEveryone,
   showEveryone,
   timeZone,
+  missingAssignments = false,
   manageableItemIds = [],
   fullQueue = false,
   queueView = 'active',
@@ -81,6 +83,7 @@ export function CombinedDashboard({
   canViewEveryone: boolean;
   showEveryone: boolean;
   timeZone: string;
+  missingAssignments?: boolean;
   manageableItemIds?: string[];
   fullQueue?: boolean;
   queueView?: string;
@@ -96,6 +99,12 @@ export function CombinedDashboard({
   }
   const { openTasks, complianceWork, overdueCompliance, dueSoonCompliance, total, deferredCardCount, additionalWorkCount } = summarizeAttention(complianceItems, tasks, today);
   const scope = showEveryone ? 'all' : 'mine';
+  const personal = !canViewEveryone;
+  const queueTabs = [
+    ['active', personal ? 'Active' : 'Active work'],
+    ['snoozed', 'Snoozed'],
+    ['awaiting', personal ? 'Awaiting dates' : 'Awaiting schedule']
+  ];
   const tasksHref = `/tasks?view=${scope}&status=open`;
   const taskHref = (id: string) => `${tasksHref}&task=${id}#task-${id}`;
   const overdueTasks = openTasks.filter((task) => (daysUntil(task.due_date, today) ?? 0) < 0);
@@ -124,10 +133,10 @@ export function CombinedDashboard({
   ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
 
   return (
-    <main className="workspace combined-dashboard">
+    <main className={personal ? 'workspace combined-dashboard personal-work' : 'workspace combined-dashboard'}>
       <header className="cdash-header">
         <div>
-          <h1>{fullQueue ? 'Work queue' : showEveryone ? 'Team dashboard' : 'Dashboard'}</h1>
+          <h1>{fullQueue ? (personal ? 'My work queue' : 'Work queue') : personal ? 'My dashboard' : showEveryone ? 'Team dashboard' : 'Dashboard'}</h1>
           <p><strong>{total}</strong> {total === 1 ? 'item needs' : 'items need'} {showEveryone ? 'the team’s' : 'your'} attention</p>
         </div>
         <div className="owner-actions">
@@ -154,13 +163,14 @@ export function CombinedDashboard({
         </div>
       </header>
 
-      {!fullQueue ? <section className="cdash-stats" aria-label="Work summary">
+      {missingAssignments && <AssignmentNotice />}
+      {!fullQueue && !missingAssignments ? <section className="cdash-stats" aria-label="Work summary">
         <article><span className="danger"><ShieldAlert aria-hidden="true" /></span><div><small><Link href={`/items?card=overdue&scope=${scope}`}>Overdue compliance</Link></small><strong>{overdueCompliance.length}</strong><p>Past expiration</p></div></article>
         <article><span className="warning"><Clock3 aria-hidden="true" /></span><div><small><Link href={`/items?card=due&scope=${scope}`}>Due soon</Link></small><strong>{dueSoonCompliance.length}</strong><p>Compliance</p></div></article>
         <article><span className="neutral"><ListTodo aria-hidden="true" /></span><div><small><Link href={tasksHref}>Open tasks</Link></small><strong>{openTasks.length}</strong><p><Link href={`${tasksHref}&due=overdue`}>{overdueTasks.length} overdue</Link></p></div></article>
       </section> : null}
 
-      {!fullQueue ? <details className="attention-explanation">
+      {!fullQueue && !missingAssignments ? <details className="attention-explanation">
         <summary><Info size={15} aria-hidden="true" /> How these counts relate</summary>
         <p className="attention-breakdown">{complianceWork.length} compliance record{complianceWork.length === 1 ? '' : 's'} + {openTasks.length} open task{openTasks.length === 1 ? '' : 's'}. Snoozed work excluded.</p>
         {showEveryone ? <p className="attention-breakdown">The sidebar badge always shows your personal work.</p> : null}
@@ -194,7 +204,12 @@ export function CombinedDashboard({
           <button type="submit">Apply</button>
           {query || status ? <Link href={workHref({ q: '', status: '' })}>Clear filters</Link> : null}
         </form>
-        <nav className="work-scope" aria-label="Queue view">{[['active', 'Active work'], ['snoozed', 'Snoozed'], ['awaiting', 'Awaiting schedule']].map(([value, label]) => <Link className={queueView === value ? 'active' : ''} key={value} href={workHref({ view: value })}>{label}</Link>)}</nav>
+        <nav className="work-scope" aria-label="Queue view">{queueTabs.map(([value, label]) => {
+          const count = personal ? complianceItems.filter(item => matchesWorkView(item, value, '', today)).length + (value === 'active' ? openTasks.length : 0) : null;
+          return <Link className={queueView === value ? 'active' : ''} key={value} href={workHref({ view: value })}>
+            {label}{count !== null && <span aria-label={`${count} total`}> {count}</span>}
+          </Link>;
+        })}</nav>
       </> : null}
       <section className="cdash-card cdash-attention" aria-labelledby="needs-attention">
         <div className="cdash-card-head">
@@ -209,27 +224,27 @@ export function CombinedDashboard({
                 <input type="hidden" name="taskId" value={entry.task.id} /><input type="hidden" name="complete" value="true" />
                 <button className="cdash-check" type="submit" aria-label={`Complete ${entry.task.title}`}><Circle aria-hidden="true" /><Check aria-hidden="true" /></button>
               </SaveForm>
-              <div><span className="cdash-type task">Task</span><h3><Link href={taskHref(entry.task.id)}>{entry.task.title}</Link></h3><p>{dateMeta(entry.task.due_date, 'Due', today)} · {personLabel(membersById.get(entry.task.assigned_to))}{entry.task.compliance_items ? <> · <RecordLink id={`linked-${entry.task.id}`} className="cdash-record-link" href={`/items/${entry.task.compliance_items.id}`}><Link2 aria-hidden="true" />{entry.task.compliance_items.item_name}</RecordLink></> : null}</p></div>
+              <div><span className="cdash-type task">Task</span><h3><Link href={taskHref(entry.task.id)}>{entry.task.title}</Link></h3><p>{dateMeta(entry.task.due_date, 'Due', today)}{!personal && <> · {personLabel(membersById.get(entry.task.assigned_to))}</>}{entry.task.compliance_items ? <> · <RecordLink id={`linked-${entry.task.id}`} className="cdash-record-link" href={`/items/${entry.task.compliance_items.id}`}><Link2 aria-hidden="true" />{entry.task.compliance_items.item_name}</RecordLink></> : null}</p></div>
               {entry.task.priority === 'high' ? <span className="cdash-priority">High priority</span> : null}
               <Link className="cdash-row-link" href={taskHref(entry.task.id)} aria-label={`Open task ${entry.task.title}`}><ChevronRight aria-hidden="true" /></Link>
             </article>
           ) : (
             <article className="cdash-work-row" key={`compliance-${entry.item.id}`}>
               <span className={`cdash-status-dot ${itemIsOverdue(entry.item, today) ? 'overdue' : ''}`}><ClipboardCheck aria-hidden="true" /></span>
-              <div><span className="cdash-type compliance">Compliance</span><h3><RecordLink href={`/items/${entry.item.id}`}>{entry.item.item_name}</RecordLink></h3><p>{dateMeta(entry.item.expiration_date, 'Expires', today)} · {itemVessel(entry.item)} · {entry.item.owner_current ? ownerNames[entry.item.owner_current] ?? entry.item.owner_current : 'Unassigned'}</p>{itemIsSnoozed(entry.item, today) ? <small className="workflow-row-note">Snoozed until {entry.item.snoozed_until} · {entry.item.snooze_reason || 'No reason added'}</small> : entry.item.archived_at ? <small className="workflow-row-note">{entry.item.archive_reason}</small> : null}</div>
+              <div><span className="cdash-type compliance">{personal ? itemVessel(entry.item) : 'Compliance'}</span><h3><RecordLink href={`/items/${entry.item.id}`}>{entry.item.item_name}</RecordLink></h3><p>{dateMeta(entry.item.expiration_date, 'Expires', today)}{!personal && <> · {itemVessel(entry.item)} · {entry.item.owner_current ? ownerNames[entry.item.owner_current] ?? entry.item.owner_current : 'Unassigned'}</>}</p>{itemIsSnoozed(entry.item, today) ? <small className="workflow-row-note">Snoozed until {entry.item.snoozed_until} · {entry.item.snooze_reason || 'No reason added'}</small> : entry.item.archived_at ? <small className="workflow-row-note">{entry.item.archive_reason}</small> : null}</div>
               <div className="workflow-row-actions"><span className={`cdash-state ${itemIsOverdue(entry.item, today) ? 'overdue' : ''}`}>{entry.item.archived_at ? 'Archived' : itemIsOverdue(entry.item, today) ? 'Overdue' : displayState(entry.item, today)}</span>
-                {fullQueue && canManage.has(entry.item.id) ? <ItemQueueControls returnTo={fullQueue ? workHref({ page: String(currentPage) }) : showEveryone ? '/?owner=all' : '/?owner=mine'} itemId={entry.item.id} itemName={entry.item.item_name} archivedAt={entry.item.archived_at} snoozedUntil={entry.item.snoozed_until} snoozeReason={entry.item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(entry.item.status)} today={today} /> : null}
+                {fullQueue && canManage.has(entry.item.id) ? <ItemQueueControls secondaryArchive={personal} returnTo={fullQueue ? workHref({ page: String(currentPage) }) : showEveryone ? '/?owner=all' : '/?owner=mine'} itemId={entry.item.id} itemName={entry.item.item_name} archivedAt={entry.item.archived_at} snoozedUntil={entry.item.snoozed_until} snoozeReason={entry.item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(entry.item.status)} today={today} /> : null}
               </div>
               <RecordLink id={`open-${entry.item.id}`} className="cdash-row-link" href={`/items/${entry.item.id}`} aria-label={`Open compliance record ${entry.item.item_name}`}><ChevronRight aria-hidden="true" /></RecordLink>
             </article>
-          )) : <div className="cdash-empty"><Check aria-hidden="true" /><strong>{fullQueue ? 'No work in this view' : 'You’re all caught up'}</strong><p>{fullQueue ? 'Try another view or search.' : 'No tasks or compliance records need attention.'}</p></div>}
+          )) : <div className="cdash-empty"><Check aria-hidden="true" /><strong>{fullQueue ? 'No work in this view' : missingAssignments ? 'No open tasks' : 'You’re all caught up'}</strong><p>{fullQueue ? 'Try another view or search.' : missingAssignments ? 'Use Add task to create a personal to-do.' : 'No tasks or compliance records need attention.'}</p></div>}
         </div>
       </section>
 
       {fullQueue && pageCount > 1 ? <nav className="work-scope" aria-label="Work pages">{currentPage > 1 ? <Link href={workHref({ page: String(currentPage - 1) })}>Previous</Link> : null}<span>Page {currentPage} of {pageCount}</span>{currentPage < pageCount ? <Link href={workHref({ page: String(currentPage + 1) })}>Next</Link> : null}</nav> : null}
       {!fullQueue ? <div className="owner-upcoming">
         <section className="cdash-card" aria-labelledby="coming-up">
-          <div className="cdash-card-head"><div><h2 id="coming-up">Coming up</h2><p>Next 30 days</p></div><Link href={showEveryone ? '/calendar?scope=all' : '/calendar?scope=my'}>View schedule <ChevronRight aria-hidden="true" /></Link></div>
+          <div className="cdash-card-head"><div><h2 id="coming-up">Coming up</h2><p>Next 30 days</p></div>{missingAssignments ? <Link href="/tasks">My tasks</Link> : <Link href={showEveryone ? '/calendar?scope=all' : '/calendar?scope=my'}>View schedule <ChevronRight aria-hidden="true" /></Link>}</div>
           <div className="cdash-upcoming">
             {upcoming.length ? upcoming.map((entry, index) => <article key={`${entry.kind}-${entry.title}-${entry.date}-${index}`}><time dateTime={entry.date}><strong>{shortDate(entry.date).split(' ')[1]}</strong><span>{shortDate(entry.date).split(' ')[0]}</span></time><span className={`cdash-type ${entry.kind}`}>{entry.kind}</span><div><h3>{entry.kind === 'task' ? <Link href={taskHref(entry.id)}>{entry.title}</Link> : <RecordLink id={`upcoming-${entry.id}`} href={`/items/${entry.id}`}>{entry.title}</RecordLink>}</h3><p>{dateMeta(entry.date, 'Due', today)}</p></div></article>) : <div className="cdash-empty compact"><CalendarDays aria-hidden="true" /><p>Nothing scheduled in the next 30 days.</p></div>}
           </div>

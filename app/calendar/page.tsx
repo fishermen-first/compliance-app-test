@@ -1,3 +1,4 @@
+import { AssignmentNotice } from '@/components/assignment-notice';
 import { ScheduleList, ShowRows } from '@/components/schedule-list';
 import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
@@ -117,10 +118,10 @@ function planningSections(items: ComplianceItem[], today: string) {
   ];
 }
 
-function PlanningRow({ item, ownerNames, today }: { today: string; item: ComplianceItem; ownerNames: Map<string, string> }) {
+function PlanningRow({ item, ownerNames, today, personal }: { personal: boolean; today: string; item: ComplianceItem; ownerNames: Map<string, string> }) {
   return (
     <RecordLink className="planning-row" href={`/items/${item.id}`}>
-      <span className="planning-owner-pill">{item.owner_current ? ownerNames.get(item.owner_current) ?? item.owner_current : 'Unassigned'}</span>
+      {!personal && <span className="planning-owner-pill">{item.owner_current ? ownerNames.get(item.owner_current) ?? item.owner_current : 'Unassigned'}</span>}
       <div className="planning-entity">
         <strong>{itemVessel(item)}</strong>
         <span>{item.agency_type ?? 'No agency'} · {item.compliance_area ?? 'Other'}</span>
@@ -159,6 +160,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
     ...openItems.flatMap(itemOwnerCodes)
   ])).sort();
   const mappedOwnerCodes = ownerCodes.filter((owner) => owner.is_assigned_to_current_user).map((owner) => owner.code);
+  const personal = membership.role === 'office_user';
   const canViewAllOwners = isCustomerOwnerRole(membership.role);
   const requestedOwner = searchParams?.owner && searchParams.owner !== 'all' ? searchParams.owner : null;
   const hasValidRequestedOwner = canViewAllOwners && requestedOwner ? ownerCodeRows.includes(requestedOwner) : false;
@@ -196,15 +198,20 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
         userEmail={user.email}
         activePath="/calendar"
       />
-      <main className="workspace list-workspace schedule-workspace">
+      <main className={`workspace list-workspace schedule-workspace${personal ? ' personal-schedule' : ''}`}>
         <header className="list-header">
           <div>
-            <h1>Schedule</h1>
-            <p>{scopeLabel}</p>
+            <h1>{personal ? 'My schedule' : 'Schedule'}</h1>
+            {!personal && <p>{scopeLabel}</p>}
           </div>
           <Link className="primary-action" href={showAllOwners ? '/work?owner=all' : '/work?owner=mine'}>{hasValidRequestedOwner ? 'My work queue' : 'Work queue'}</Link>
         </header>
 
+        {personal && !scopedItems.length ? (
+          !mappedOwnerCodes.length ? <AssignmentNotice /> : (
+            <div className="empty-state"><h3>No scheduled records</h3><p>Assigned records will appear here once they have a schedule.</p></div>
+          )
+        ) : <>
         <section className="customer-summary-grid" aria-label="Compliance schedule summary">
           <article>
             <span>Needs work now</span>
@@ -223,7 +230,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
           </article>
         </section>
 
-        <section className="panel planning-toolbar" aria-label="Planning filters">
+        {!personal && <section className="panel planning-toolbar" aria-label="Planning filters">
           <div>
             <Link className={!showAllOwners && !hasValidRequestedOwner ? 'active' : ''} href={calendarHref({ scope: 'my' })}>Mine</Link>
             {canViewAllOwners ? <Link className={showAllOwners ? 'active' : ''} href={calendarHref({ scope: 'all' })}>Everyone</Link> : null}
@@ -240,9 +247,9 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
               <button type="submit" className="secondary-action">Apply</button>
             </form>
           ) : null}
-        </section>
+        </section>}
 
-        {selectedOwnerCodes.length === 0 && !showAllOwners ? (
+        {!personal && selectedOwnerCodes.length === 0 && !showAllOwners ? (
           <section className="owner-notice-panel setup-warning-panel">
             <strong>Owner setup needed</strong>
             <span>Your planning list will appear after a workspace owner maps your login to owner initials from the workbook.</span>
@@ -265,14 +272,14 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
                 {section.items.length > 0 ? (
                   <div className="planning-table">
                     <div className="planning-table-head" aria-hidden="true">
-                      <span>Assigned to</span>
+                      {!personal && <span>Assigned to</span>}
                       <span>Vessel / company</span>
                       <span>Item and notes</span>
                       <span>Start working on</span>
                       <span>Expiration</span>
                       <span>Status</span>
                     </div>
-                    {section.items.map((item) => <PlanningRow today={today} item={item} ownerNames={ownerNames} key={item.id} />)}
+                    {section.items.map((item) => <PlanningRow personal={personal} today={today} item={item} ownerNames={ownerNames} key={item.id} />)}
                   </div>
                 ) : (
                   <p className="planning-empty">{section.empty}</p>
@@ -282,6 +289,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
             ))}
           </ScheduleList>
         </section>
+        </>}
       </main>
     </div>
   );

@@ -38,7 +38,7 @@ export default async function Home({ searchParams }: HomeProps) {
     supabase.from('profiles').select('full_name, email').eq('id', userData.user.id).maybeSingle()
   ]);
 
-  const { complianceItems, tasks, members, ownerCodes, canViewEveryone, showEveryone, manageableItemIds } = await getWorkspaceWork({
+  const { missingAssignments, complianceItems, tasks, members, ownerCodes, canViewEveryone, showEveryone, manageableItemIds } = await getWorkspaceWork({
     companyId: membership.company_id, userId: userData.user.id, role: membership.role,
     requestedOwner: searchParams?.owner, fullName: profile?.full_name, email: profile?.email ?? userData.user.email
   });
@@ -53,6 +53,7 @@ export default async function Home({ searchParams }: HomeProps) {
         userEmail={userData.user.email}
       />
       <CombinedDashboard
+        missingAssignments={missingAssignments}
         manageableItemIds={manageableItemIds}
         currentUserId={userData.user.id}
         complianceItems={complianceItems}

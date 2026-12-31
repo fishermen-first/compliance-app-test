@@ -181,6 +181,22 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
     .map((item) => ({ id: item.id, item_name: item.item_name, vessel_name: item.vessel_name ?? null, status: item.status }));
   const dueReminders = tasks.filter((task) => task.assigned_to === user.id && task.status === 'open' && !task.archived_at && taskReminderIsDue(task));
 
+  const optionalTaskFields = (
+    <>
+      <label className="task-field task-full-field">
+        <span>Related compliance record <small>Optional</small></span>
+        <select name="complianceItemId" defaultValue="">
+          <option value="">No record linked</option>
+          {complianceRecords.map((record) => <option value={record.id} key={record.id}>{record.item_name} · {record.vessel_name ?? 'Company-wide'}</option>)}
+        </select>
+      </label>
+      <label className="task-field task-full-field">
+        <span>In-app reminder <small>Optional · {timeZone.replaceAll('_', ' ')}</small></span>
+        <input type="datetime-local" name="reminderAt" />
+      </label>
+    </>
+  );
+
   return (
     <div className="app-shell">
       <AppSidebar
@@ -214,17 +230,12 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
                 <span>Due date</span>
                 <input type="date" name="dueDate" />
               </label>
-              <label className="task-field task-full-field">
-                <span>Related compliance record <small>Optional</small></span>
-                <select name="complianceItemId" defaultValue="">
-                  <option value="">No record linked</option>
-                  {complianceRecords.map((record) => <option value={record.id} key={record.id}>{record.item_name} · {record.vessel_name ?? 'Company-wide'}</option>)}
-                </select>
-              </label>
-              <label className="task-field task-full-field">
-                <span>In-app reminder <small>Optional · {timeZone.replaceAll('_', ' ')}</small></span>
-                <input type="datetime-local" name="reminderAt" />
-              </label>
+              {canManageAll ? optionalTaskFields : (
+                <details className="owner-fold task-options">
+                  <summary>Link a record or add a reminder</summary>
+                  {optionalTaskFields}
+                </details>
+              )}
               <label className="task-field">
                 <span>Priority</span>
                 <select name="priority" defaultValue="normal">
