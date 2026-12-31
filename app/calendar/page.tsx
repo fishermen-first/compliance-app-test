@@ -1,3 +1,4 @@
+import { fetchAllRows } from '@/lib/fetch-all-rows';
 import { AssignmentNotice } from '@/components/assignment-notice';
 import { ScheduleList, ShowRows } from '@/components/schedule-list';
 import { RecordLink } from '@/components/record-link';
@@ -9,13 +10,14 @@ import { getCompanyOwnerCodes, getCustomerContext, getCustomerItems, itemVessel 
 import { accessRoleLabel, isCustomerOwnerRole } from '@/lib/roles';
 
 type CalendarPageProps = {
-  searchParams?: { owner?: string; scope?: string };
+  searchParams?: { owner?: string; scope?: string; kind?: string };
 };
 
-function calendarHref(params: { scope?: string; owner?: string }) {
+function calendarHref(params: { scope?: string; owner?: string; kind?: string }) {
   const search = new URLSearchParams();
   if (params.scope) search.set('scope', params.scope);
   if (params.owner) search.set('owner', params.owner);
+  if (params.kind && params.kind !== 'everything') search.set('kind', params.kind);
   const query = search.toString();
   return query ? `/calendar?${query}` : '/calendar';
 }
@@ -147,7 +149,7 @@ function PlanningRow({ item, ownerNames, today, personal }: { personal: boolean;
 }
 
 export default async function CalendarPage({ searchParams }: CalendarPageProps) {
-  const { membership, company, profile, user } = await getCustomerContext();
+  const { membership, company, profile, user, supabase } = await getCustomerContext();
   const today = workspaceToday(company?.timezone || 'America/Los_Angeles');
   const [items, ownerCodes] = await Promise.all([
     getCustomerItems(membership.company_id),
@@ -164,10 +166,23 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
   const canViewAllOwners = isCustomerOwnerRole(membership.role);
   const requestedOwner = searchParams?.owner && searchParams.owner !== 'all' ? searchParams.owner : null;
   const hasValidRequestedOwner = canViewAllOwners && requestedOwner ? ownerCodeRows.includes(requestedOwner) : false;
-  const showAllOwners = canViewAllOwners && (
+  const showAllOwners = canViewAllOwners && !hasValidRequestedOwner && (
     searchParams?.scope === 'all' || searchParams?.owner === 'all'
     || (!searchParams?.scope && !searchParams?.owner && mappedOwnerCodes.length === 0)
   );
+  // Workbook codes identify records. Tasks are assigned to logins instead.
+  const kind = hasValidRequestedOwner ? 'compliance'
+    : searchParams?.kind === 'tasks' || searchParams?.kind === 'compliance' ? searchParams.kind : 'everything';
+  const scope = showAllOwners ? 'all' : 'my';
+  const tasks = kind === 'compliance' ? [] : await fetchAllRows<{ id: string; title: string; due_date: string }>((from, to) => {
+    let query = supabase.from('workspace_tasks')
+      .select('id, title, due_date', { count: 'exact' })
+      .eq('company_id', membership.company_id)
+      .eq('status', 'open').is('archived_at', null).not('due_date', 'is', null)
+      .order('due_date').order('id');
+    if (scope === 'my') query = query.eq('assigned_to', user.id);
+    return query.range(from, to);
+  });
   const selectedOwnerCodes = hasValidRequestedOwner
     ? [requestedOwner as string]
     : showAllOwners
@@ -202,14 +217,56 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
         <header className="list-header">
           <div>
             <h1>{personal ? 'My schedule' : 'Schedule'}</h1>
-            {!personal && <p>{scopeLabel}</p>}
+            {!personal && <p>{hasValidRequestedOwner ? scopeLabel : scope === 'all' ? 'Everyone' : 'My work'}</p>}
           </div>
           <Link className="primary-action" href={showAllOwners ? '/work?owner=all' : '/work?owner=mine'}>{hasValidRequestedOwner ? 'My work queue' : 'Work queue'}</Link>
         </header>
 
-        {personal && !scopedItems.length ? (
+        <nav className="schedule-kinds" aria-label="Schedule content">
+          {(['everything', 'compliance', 'tasks'] as const).map(value => (
+            <Link key={value} aria-current={kind === value ? 'page' : undefined}
+              href={calendarHref({ scope, kind: value, owner: value === 'compliance' && hasValidRequestedOwner ? requestedOwner! : undefined })}>
+              {{ everything: 'Everything', compliance: 'Compliance', tasks: 'Tasks' }[value]}
+            </Link>
+          ))}
+        </nav>
+        {!personal && <section className="panel planning-toolbar" aria-label="Planning filters">
+          <div>
+            <Link className={!showAllOwners && !hasValidRequestedOwner ? 'active' : ''} href={calendarHref({ scope: 'my', kind: hasValidRequestedOwner ? 'everything' : kind })}>Mine</Link>
+            {canViewAllOwners ? <Link className={showAllOwners ? 'active' : ''} href={calendarHref({ scope: 'all', kind: hasValidRequestedOwner ? 'everything' : kind })}>Everyone</Link> : null}
+          </div>
+          {canViewAllOwners && kind !== 'tasks' ? (
+            <form action="/calendar" className="schedule-owner">
+              {kind === 'compliance' && <input type="hidden" name="kind" value="compliance" />}
+              <label>Assigned to
+                <select name="owner" key={scopeLabel} defaultValue={showAllOwners ? 'all' : hasValidRequestedOwner ? requestedOwner! : ''} required>
+                  {!showAllOwners && !hasValidRequestedOwner && <option disabled value="">Mine</option>}
+                  <option value="all">All owners</option>
+                  {ownerCodeRows.map((owner) => <option value={owner} key={owner}>{ownerNames.get(owner) && ownerNames.get(owner) !== owner ? `${owner} · ${ownerNames.get(owner)}` : owner}</option>)}
+                </select>
+              </label>
+              <button type="submit" className="secondary-action">Apply</button>
+            </form>
+          ) : null}
+        </section>}
+
+        {hasValidRequestedOwner && <p className="schedule-hint">Owner codes filter records only. Choose Mine or Everyone to include tasks.</p>}
+        {kind !== 'compliance' && (
+          <details className="panel scheduled-tasks" open={kind === 'tasks' || tasks.length <= 5}>
+            <summary>Tasks with due dates ({tasks.length})</summary>
+            {tasks.length ? tasks.map(task => (
+              <Link key={task.id} href={`/tasks?view=${scope === 'all' ? 'all' : 'mine'}&status=open&task=${task.id}#task-${task.id}`}>
+                <span>{task.title}</span>
+                <time dateTime={task.due_date} className={task.due_date < today ? 'is-overdue' : undefined}>
+                  {formatDate(task.due_date)} · {relativeDate(task.due_date, today)}
+                </time>
+              </Link>
+            )) : <p>No open tasks with a due date. <Link href={scope === 'all' ? '/tasks?view=all' : '/tasks'}>View tasks</Link></p>}
+          </details>
+        )}
+        {kind !== 'tasks' && (personal && !scopedItems.length ? (
           !mappedOwnerCodes.length ? <AssignmentNotice /> : (
-            <div className="empty-state"><h3>No scheduled records</h3><p>Assigned records will appear here once they have a schedule.</p></div>
+            <div className="empty-state"><h3>No scheduled compliance records</h3><p>Assigned records will appear here once they have a schedule.</p></div>
           )
         ) : <>
         <section className="customer-summary-grid" aria-label="Compliance schedule summary">
@@ -229,25 +286,6 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
             <p>Additional deadlines in 60 days</p>
           </article>
         </section>
-
-        {!personal && <section className="panel planning-toolbar" aria-label="Planning filters">
-          <div>
-            <Link className={!showAllOwners && !hasValidRequestedOwner ? 'active' : ''} href={calendarHref({ scope: 'my' })}>Mine</Link>
-            {canViewAllOwners ? <Link className={showAllOwners ? 'active' : ''} href={calendarHref({ scope: 'all' })}>Everyone</Link> : null}
-          </div>
-          {canViewAllOwners ? (
-            <form action="/calendar" className="schedule-owner">
-              <label>Assigned to
-                <select name="owner" key={scopeLabel} defaultValue={showAllOwners ? 'all' : hasValidRequestedOwner ? requestedOwner! : ''} required>
-                  {!showAllOwners && !hasValidRequestedOwner && <option disabled value="">Mine</option>}
-                  <option value="all">All owners</option>
-                  {ownerCodeRows.map((owner) => <option value={owner} key={owner}>{ownerNames.get(owner) && ownerNames.get(owner) !== owner ? `${owner} · ${ownerNames.get(owner)}` : owner}</option>)}
-                </select>
-              </label>
-              <button type="submit" className="secondary-action">Apply</button>
-            </form>
-          ) : null}
-        </section>}
 
         {!personal && selectedOwnerCodes.length === 0 && !showAllOwners ? (
           <section className="owner-notice-panel setup-warning-panel">
@@ -289,7 +327,7 @@ export default async function CalendarPage({ searchParams }: CalendarPageProps) 
             ))}
           </ScheduleList>
         </section>
-        </>}
+        </>)}
       </main>
     </div>
   );

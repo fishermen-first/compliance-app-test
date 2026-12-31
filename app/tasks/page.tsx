@@ -1,10 +1,10 @@
-import { TaskDrawer } from '@/components/task-drawer';
+import { AddTask } from '@/components/add-task';
+import { RecordLink } from '@/components/record-link';
 import { SaveForm } from '@/components/save-form';
 import { fetchAllRows } from '@/lib/fetch-all-rows';
 import Link from 'next/link';
 import { Archive, Bell, CalendarDays, Check, ChevronRight, Circle, Link2, ListTodo, UserRound } from 'lucide-react';
 import {
-  createWorkspaceTask,
   dismissWorkspaceTaskReminder,
   setWorkspaceTaskArchived,
   setWorkspaceTaskCompletion,
@@ -181,22 +181,6 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
     .map((item) => ({ id: item.id, item_name: item.item_name, vessel_name: item.vessel_name ?? null, status: item.status }));
   const dueReminders = tasks.filter((task) => task.assigned_to === user.id && task.status === 'open' && !task.archived_at && taskReminderIsDue(task));
 
-  const optionalTaskFields = (
-    <>
-      <label className="task-field task-full-field">
-        <span>Related compliance record <small>Optional</small></span>
-        <select name="complianceItemId" defaultValue="">
-          <option value="">No record linked</option>
-          {complianceRecords.map((record) => <option value={record.id} key={record.id}>{record.item_name} · {record.vessel_name ?? 'Company-wide'}</option>)}
-        </select>
-      </label>
-      <label className="task-field task-full-field">
-        <span>In-app reminder <small>Optional · {timeZone.replaceAll('_', ' ')}</small></span>
-        <input type="datetime-local" name="reminderAt" />
-      </label>
-    </>
-  );
-
   return (
     <div className="app-shell">
       <AppSidebar
@@ -215,46 +199,8 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
             <span><strong>{openCount}</strong> open</span>
             <span className={overdueCount ? 'is-overdue' : ''}><strong>{overdueCount}</strong> overdue</span>
           </div>
-          {status === 'open' && <TaskDrawer>
-            <SaveForm action={createWorkspaceTask} resetAfterSave success="Task created." className="task-add-form">
-              {!canManageAll ? <input type="hidden" name="assignedTo" value={user.id} /> : null}
-              <label className="task-field task-title-field">
-                <span>Task</span>
-                <input name="title" maxLength={240} placeholder="What needs to be done?" autoFocus required />
-              </label>
-              <label className="task-field task-full-field">
-                <span>Details</span>
-                <textarea name="details" maxLength={5000} rows={3} placeholder="Add details (optional)" />
-              </label>
-              <label className="task-field">
-                <span>Due date</span>
-                <input type="date" name="dueDate" />
-              </label>
-              {canManageAll ? optionalTaskFields : (
-                <details className="owner-fold task-options">
-                  <summary>Link a record or add a reminder</summary>
-                  {optionalTaskFields}
-                </details>
-              )}
-              <label className="task-field">
-                <span>Priority</span>
-                <select name="priority" defaultValue="normal">
-                  <option value="low">Low</option>
-                  <option value="normal">Normal</option>
-                  <option value="high">High</option>
-                </select>
-              </label>
-              {canManageAll ? (
-                <label className="task-field task-full-field">
-                  <span>Assigned to</span>
-                  <select name="assignedTo" defaultValue={user.id}>
-                    {members.map((member) => <option value={member.user_id} key={member.user_id}>{personLabel(member)}</option>)}
-                  </select>
-                </label>
-              ) : null}
-              <div className="task-add-actions"><button className="primary-action" type="submit">Add task</button></div>
-            </SaveForm>
-          </TaskDrawer>}
+          {status === 'open' && <AddTask currentUserId={user.id} members={members} canManageAll={canManageAll}
+            complianceRecords={complianceRecords} timeZone={timeZone} />}
         </header>
 
         <section className="task-surface" aria-label="Tasks">
@@ -313,7 +259,7 @@ export default async function TasksPage({ searchParams }: TaskPageProps) {
                       {canManageAll || view === 'all' ? <span><UserRound aria-hidden="true" />{personLabel(membersById.get(task.assigned_to))}</span> : null}
                       {task.priority !== 'normal' ? <span className={`task-priority ${task.priority}`}>{task.priority} priority</span> : null}
                       {task.reminder_at && !task.reminder_dismissed_at ? <span className={taskReminderIsDue(task) ? 'task-reminder-meta is-due' : 'task-reminder-meta'}><Bell aria-hidden="true" />{taskReminderIsDue(task) ? 'Reminder due' : formatTaskReminder(task.reminder_at, timeZone)}</span> : null}
-                      {task.compliance_items ? <Link className="task-record-link" href={`/items/${task.compliance_items.id}`}><Link2 aria-hidden="true" />{task.compliance_items.item_name} · {task.compliance_items.vessels?.name ?? 'Company-wide'}</Link> : null}
+                      {task.compliance_items ? <RecordLink id={`linked-${task.id}`} className="task-record-link" href={`/items/${task.compliance_items.id}`}><Link2 aria-hidden="true" />{task.compliance_items.item_name} · {task.compliance_items.vessels?.name ?? 'Company-wide'}</RecordLink> : null}
                     </div>
                   </div>
                   <TaskEditor selected={searchParams?.task === task.id} task={task} members={members} complianceRecords={complianceRecords} canManageAll={canManageAll} currentUserId={user.id} timeZone={timeZone} />

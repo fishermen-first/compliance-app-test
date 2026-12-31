@@ -1,6 +1,7 @@
 'use client';
 
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 
 const reminderLeadDays = [14, 7, 3];
@@ -123,4 +124,9 @@ export function NewItemNotesDisclosure({ children }: NewItemNotesDisclosureProps
       </div>
     </section>
   );
+}
+
+export function RefreshChoices() {
+  const router = useRouter();
+  return <button className="secondary-link" type="button" onClick={() => router.refresh()}>Refresh choices</button>;
 }

@@ -270,3 +270,116 @@
   }
   .personal-lists .seg button { justify-content: space-between; white-space: normal; }
 }
+
+/* Shared actions and disclosures on the daily work screens. */
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid #157a78;
+  outline-offset: 3px;
+}
+.schedule-kinds, .due-task-link, .item-redesign .detail-card > .primary-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.schedule-kinds { margin: 14px 0; }
+.schedule-kinds a, .due-task-link, .item-redesign .detail-card > .primary-action {
+  padding: 10px 14px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.schedule-kinds a[aria-current], .schedule-kinds a:hover, .due-task-link {
+  background: #def1eb;
+  color: #10584d;
+}
+.scheduled-tasks { margin: 14px 0; padding: 0 18px; }
+.scheduled-tasks > a {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.scheduled-tasks time, .schedule-hint { color: var(--muted); font-size: 14px; }
+.scheduled-tasks .is-overdue { color: #a43224; }
+.scheduled-tasks > a:hover span, .linked-task-list a, .item-meta-line a { text-decoration: underline; }
+.record-options, .renewal-options { border-top: 1px solid var(--line); margin-top: 14px; }
+:is(.record-options,.record-instructions,.record-actions,.renewal-options,.scheduled-tasks) > summary {
+  padding: 14px 0;
+  cursor: pointer;
+  color: #16594f;
+  font-weight: 650;
+}
+.record-instructions p, .linked-task-list strong { white-space: pre-wrap; overflow-wrap: anywhere; }
+.record-actions { max-width: 100%; }
+.record-actions > summary { padding: 8px; }
+.item-redesign .owner-fold > .primary-action { margin: 8px 0; }
+.new-item-form .record-options .new-item-grid { align-items: start; }
+.new-item-form .record-options button.secondary-link { background: none; border: 0; padding: 4px; text-decoration: underline; cursor: pointer; }
+.task-options { grid-column: 1 / -1; }
+.owner-drawer .task-add-actions { background: white; position: sticky; bottom: 0; padding: 12px 0; }
+@media (max-width: 680px) {
+  .owner-drawer, dialog.workflow-dialog {
+    margin: 0;
+    width: 100%;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+  .schedule-kinds { gap: 2px; }
+  .schedule-kinds a { padding: 12px 8px; font-size: 14px; }
+  .scheduled-tasks > a { flex-direction: column; }
+  :is(.owner-fold,.task-options,.record-actions) > summary, .owner-drawer-head button { min-height: 44px; }
+  .new-item-form .new-item-form-footer, .workflow-dialog footer {
+    position: sticky;
+    bottom: 0;
+    background: white;
+    z-index: 2;
+    padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .new-item-form .new-item-form-footer p { display: none; }
+  .new-item-form .new-item-form-footer > div { display: flex; flex-direction: row; gap: 10px; }
+  :is(.owner-drawer,.workflow-dialog,.new-item-form,.item-redesign) :is(input,textarea,select) {
+    font-size: 16px;
+    min-width: 0;
+    scroll-margin-bottom: 100px;
+  }
+}
+.item-redesign .act-card .save-update {
+  background: #0b7167;
+  color: white;
+  padding: 10px 16px;
+  margin-top: 10px;
+  border-radius: 8px;
+}
+.item-redesign .act-card .last-note { margin: 12px 0 8px; }
+.task-context { overflow-wrap: anywhere; margin: 0; color: #12554c; }
+@media (max-width: 680px) {
+  .item-redesign .act-card .save-update { width: 100%; min-height: 44px; }
+}
+@media (max-width: 520px) {
+  .workspace .work-scope[aria-label="Record view"] {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr .85fr;
+    gap: 4px;
+    width: 100%;
+  }
+  .workspace .work-scope[aria-label="Record view"] a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 4px;
+    font-size: 14px;
+    white-space: normal;
+    text-align: center;
+  }
+}

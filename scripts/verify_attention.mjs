@@ -181,7 +181,7 @@ test('record pages clamp safely and column order matters even at default length'
 });
 
 test('record origins retain filters and anchors only on allowed workspace routes', () => {
-  for (const path of ['/', '/items', '/work', '/calendar', '/completed']) {
+  for (const path of ['/', '/items', '/work', '/calendar', '/completed', '/tasks']) {
     const href = path + '?page=9&q=two+words&columns=item%2Cnote#record-123';
     assert.equal(navigation.recordOrigin(href).href, href);
     assert.equal(navigation.recordOrigin(href).path, path);
@@ -336,7 +336,7 @@ test('workspace totals include archived records while each tab only lists its ow
   const rows = [item('Current'), item('Finished', { status: 'complete' }), item('Retired', { archived_at: today })];
   const current = await renderRecords(rows, {});
   const archived = await renderRecords(rows, { view: 'archived' });
-  for (const html of [current, archived]) assert.match(html, /Workspace total: 3 · 2 non-archived · 1 archived/);
+  for (const html of [current, archived]) assert.match(html, /Workspace total: 3 · 2 current · 1 archived/);
   assert.match(current, /Finished/);
   assert.doesNotMatch(current, /Retired/);
   assert.match(archived, /Retired/);
@@ -385,7 +385,7 @@ test('records default to five data columns and keep the completed proof view rea
   const html = await renderRecords([item('Sample')], {});
   assert.deepEqual([...html.matchAll(/<th data-column="(.*?)"/g)].map(match => match[1]),
     ['item', 'vessel', 'owner', 'expiration', 'status']);
-  assert.match(html, /href="\/completed">Completed/);
+  assert.match(html, /href="\/completed">Completion history/);
   assert.match(html, /view=archived/);
 });
 
@@ -396,7 +396,7 @@ test('User record scope respects supporting assignments, archive state and dashb
     item('Old', { archived_at: today })
   ];
   const mine = await renderRecords(rows, {}, 'office_user');
-  assert.match(mine, /Assigned to me: 3 · 2 non-archived · 1 archived/);
+  assert.match(mine, /Assigned to me: 3 · 2 current · 1 archived/);
   assert.match(mine, /Primary/);
   assert.match(mine, /Shared/);
   assert.doesNotMatch(mine, /Elsewhere|data-column="owner"|Assigned to:/);
@@ -463,4 +463,64 @@ test('workspace work uses explicit mappings, including a supporting code, withou
   const after = await getWorkspaceWork(options);
   assert.equal(after.missingAssignments, false);
   assert.deepEqual(after.manageableItemIds, ['Shared']);
+});
+
+test('shared task form keeps personal assignment fixed and prelinks related records', () => {
+  const { AddTask } = uiLoad('@/components/add-task');
+  const form = (canManageAll, recordId) => renderToStaticMarkup(React.createElement(AddTask, {
+    currentUserId: 'me', members: [{ user_id: 'me', full_name: 'Me' }, { user_id: 'team', full_name: 'Team member' }],
+    complianceRecords: [item('Permit')], canManageAll, timeZone: 'America/Los_Angeles', recordId
+  }));
+  const related = form(false, 'Permit');
+  assert.match(related, /Linked to Permit/);
+  assert.match(related, /type="hidden" name="complianceItemId" value="Permit"/);
+  assert.match(related, /type="hidden" name="assignedTo" value="me"/);
+  assert.doesNotMatch(related, /Team member/);
+  assert.match(related, /name="reminderAt"/);
+  const owner = form(true);
+  assert.match(owner, /Team member/);
+  assert.match(owner, /No record linked/);
+});
+
+test('schedule scopes dated tasks by login even without mappings and keeps code filters record-only', async () => {
+  async function render(role, searchParams) {
+    const filters = {};
+    const query = {
+      select() { return this; },
+      eq(key, value) { filters[key] = value; return this; },
+      is(key, value) { filters[key] = value; return this; },
+      not(key, op, value) { filters[key] = [op, value]; return this; },
+      order() { return this; },
+      range() { return { data: [{ id: 'abc', title: 'Check permit', due_date: today }], count: 1 }; }
+    };
+    const Page = loader({
+      'next/link': 'a',
+      'next/navigation': { usePathname: () => '/calendar', useSearchParams: () => new URLSearchParams() },
+      '@/lib/compliance': { ...compliance, workspaceToday: () => today },
+      '@/components/customer-sidebar': { CustomerSidebar: () => null },
+      '@/lib/customer-data': {
+        getCustomerContext: () => ({
+          membership: { role, company_id: 'fleet' }, user: { id: 'me' },
+          supabase: { from(table) { assert.equal(table, 'workspace_tasks'); return query; } }
+        }),
+        getCustomerItems: () => [item('Inspection')],
+        getCompanyOwnerCodes: () => [{ code: 'ES', is_assigned_to_current_user: false }],
+        itemVessel: () => 'Office'
+      }
+    })('@/app/calendar/page').default;
+    return { html: renderToStaticMarkup(await Page({ searchParams })), filters };
+  }
+  const personal = await render('office_user', { scope: 'all', owner: 'ES', kind: 'tasks' });
+  assert.deepEqual(personal.filters, { company_id: 'fleet', status: 'open', archived_at: null, due_date: ['is', null], assigned_to: 'me' });
+  assert.match(personal.html, /tasks\?view=mine.*#task-abc/);
+  assert.doesNotMatch(personal.html, /Inspection|Everyone/);
+  const team = await render('owner', { scope: 'all' });
+  assert.equal(team.filters.assigned_to, undefined);
+  assert.match(team.html, /tasks\?view=all.*#task-abc/);
+  assert.match(team.html, /Inspection/);
+  for (const params of [{ kind: 'compliance' }, { owner: 'ES' }]) {
+    const records = await render('owner', params);
+    assert.deepEqual(records.filters, {});
+    assert.doesNotMatch(records.html, /Check permit/);
+  }
 });

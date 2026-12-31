@@ -1,3 +1,4 @@
+import { AddTask } from '@/components/add-task';
 import { recordOrigin } from '@/lib/record-navigation';
 import { notFound } from 'next/navigation';
 import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
@@ -12,7 +13,7 @@ type ItemDetailPageProps = { params: { id: string }; searchParams?: { from?: str
 export default async function ItemDetailPage({ params, searchParams }: ItemDetailPageProps) {
   const { supabase, membership, company, profile, user } = await getCustomerContext();
 
-  const [{ data: rawItem }, { data: history }, { data: reminderRules }, { data: recipients }, { data: reminderLogs }, { data: vessels }, { data: linkedTasks }, ownerCodes, referenceLists] = await Promise.all([
+  const [{ data: rawItem }, { data: history }, { data: reminderRules }, { data: recipients }, { data: reminderLogs }, { data: vessels }, { data: linkedTasks }, ownerCodes, referenceLists, taskMembers] = await Promise.all([
     supabase
       .from('compliance_items')
       .select('*, vessels(name), compliance_item_owner_codes(owner_code, is_primary)')
@@ -58,7 +59,10 @@ export default async function ItemDetailPage({ params, searchParams }: ItemDetai
       .is('archived_at', null)
       .order('due_date', { ascending: true, nullsFirst: false }),
     getCompanyOwnerCodes(membership.company_id),
-    getReferenceLists(membership.company_id)
+    getReferenceLists(membership.company_id),
+    membership.role === 'owner'
+      ? supabase.rpc('get_workspace_task_members', { target_company_id: membership.company_id })
+      : Promise.resolve({ data: [], error: null })
   ]);
 
   if (!rawItem) notFound();
@@ -98,6 +102,11 @@ export default async function ItemDetailPage({ params, searchParams }: ItemDetai
           agencyOptions={referenceLists.agencies.map((agency) => ({ id: agency.id, name: agency.name }))}
           referenceContacts={referenceLists.contacts}
           referenceContactGroups={referenceLists.groups}
+          taskView={membership.role === 'office_user' ? 'mine' : 'all'}
+          relatedAction={canManageItem && !item.archived_at && !['complete', 'discontinued'].includes(item.status) && (
+            <AddTask currentUserId={user.id} members={taskMembers.data ?? []} canManageAll={isOwner && !taskMembers.error}
+              complianceRecords={[item]} recordId={item.id} timeZone={company?.timezone || 'America/Los_Angeles'} />
+          )}
           linkedTasks={linkedTasks ?? []}
           canUpdateStatus={canManageItem}
           canCompleteItem={canManageItem}

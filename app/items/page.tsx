@@ -37,7 +37,7 @@ type SortKey = 'item' | 'vessel' | 'owner' | 'agency' | 'frequency' | 'start' | 
 const pageSize = 10;
 
 const columns: Array<{ key: ColumnKey; label: string }> = [
-  { key: 'item', label: 'Item' },
+  { key: 'item', label: 'Record' },
   { key: 'vessel', label: 'Vessel' },
   { key: 'owner', label: 'Assigned to' },
   { key: 'agency', label: 'Agency' },
@@ -46,7 +46,7 @@ const columns: Array<{ key: ColumnKey; label: string }> = [
   { key: 'expiration', label: 'Expiration' },
   { key: 'status', label: 'Status' },
   { key: 'note', label: 'Latest note' },
-  { key: 'itemNumber', label: 'Item #' }
+  { key: 'itemNumber', label: 'Record #' }
 ];
 
 const defaultColumns: ColumnKey[] = ['item', 'vessel', 'owner', 'expiration', 'status'];
@@ -182,7 +182,7 @@ function ItemCell({ item, column, today }: { item: ComplianceItem; column: Colum
   if (column === 'expiration') return <td data-column="expiration" data-label="Expiration">{formatDate(item.expiration_date)}</td>;
   if (column === 'status') return <td data-column="status" data-label="Status"><StatusBadge item={item} today={today} /></td>;
   if (column === 'note') return <td data-column="note" data-label="Latest note"><span className="cell-note">{item.status_notes || 'No note yet'}</span></td>;
-  return <td data-column="itemNumber" data-label="Item #">{item.item_number ?? '-'}</td>;
+  return <td data-column="itemNumber" data-label="Record #">{item.item_number ?? '-'}</td>;
 }
 
 export default async function ItemsPage({ searchParams }: ItemsPageProps) {
@@ -258,13 +258,13 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
         <header className="list-header">
           <div>
             <h1>Records</h1>
-            <p>{mine ? 'Assigned to me' : 'Workspace total'}: {collection.length} · {nonArchived.length} non-archived · {collection.length - nonArchived.length} archived</p>
+            <p>{mine ? 'Assigned to me' : 'Workspace total'}: {collection.length} · {nonArchived.length} current · {collection.length - nonArchived.length} archived</p>
           </div>
           <div className="header-action-row">
             {canCreateItems ? (
               <Link className="primary-action" href="/items/new">
                 <Plus aria-hidden="true" />
-                <span>New record</span>
+                <span>Add record</span>
               </Link>
             ) : null}
           </div>
@@ -274,11 +274,11 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
         {mine && !mappedCodes.length && <AssignmentNotice />}
         {records !== allItems && <p>{card === 'due' ? 'Due soon' : 'Overdue compliance'} · {everyone ? 'Everyone' : 'Mine'} · Includes snoozed records. <Link href={itemsHref(searchParams, { card: undefined, scope: undefined, page: undefined })}>Clear dashboard filter</Link></p>}
         <nav className="work-scope" aria-label="Record view">
-          <Link className={view !== 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: undefined, page: undefined })}>Non-archived</Link>
-          <Link href={isUser && !mine ? '/completed?collection=all' : '/completed'}>Completed</Link>
-          <Link className={view === 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: 'archived', page: undefined })}>Archived</Link>
+          <Link aria-current={view !== 'archived' ? 'page' : undefined} className={view !== 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: undefined, page: undefined })}>Current records</Link>
+          <Link href={isUser && !mine ? '/completed?collection=all' : '/completed'}>Completion history</Link>
+          <Link aria-current={view === 'archived' ? 'page' : undefined} className={view === 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: 'archived', page: undefined })}>Archived</Link>
         </nav>
-        <section className="panel queue-filter-panel" aria-label="Item filters">
+        <section className="panel queue-filter-panel" aria-label="Record filters">
           <div className="queue-tools">
             <form action="/items" className="search-form">
               {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns', 'card', 'scope', 'collection'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
@@ -321,7 +321,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
           </div>
 
           <div className="redesign-table-wrap">
-            <table className={`redesign-table owner-records items-records-table${visibleColumns.length <= 5 ? ' compact-records' : ''}`} aria-label="All compliance items">
+            <table className={`redesign-table owner-records items-records-table${visibleColumns.length <= 5 ? ' compact-records' : ''}`} aria-label="Compliance records">
               <thead>
                 <tr>
                   {visibleColumns.map((columnKey) => {

@@ -1,14 +1,14 @@
 import { AssignmentNotice } from '@/components/assignment-notice';
-import { TaskDrawer } from '@/components/task-drawer';
+import { AddTask } from '@/components/add-task';
 import { SaveForm } from '@/components/save-form';
 import { RecordLink } from '@/components/record-link';
 import Link from 'next/link';
 import { ItemQueueControls } from '@/components/item-queue-controls';
 import { Info, Bell, CalendarDays, Check, ChevronRight, Circle, ClipboardCheck, Clock3, Link2, ListTodo, ShieldAlert, UserRound } from 'lucide-react';
-import { createWorkspaceTask, dismissWorkspaceTaskReminder, setWorkspaceTaskCompletion, snoozeWorkspaceTaskReminder } from '@/app/actions/tasks';
+import { setWorkspaceTaskCompletion } from '@/app/actions/tasks';
 import { daysUntil, displayState, itemIsOverdue, itemIsSnoozed, matchesSearch, workspaceToday, shortDate, type ComplianceItem } from '@/lib/compliance';
 import { itemVessel } from '@/lib/customer-data';
-import { formatTaskReminder, taskReminderIsDue } from '@/lib/task-reminders';
+import { taskReminderIsDue } from '@/lib/task-reminders';
 import { summarizeAttention } from '@/lib/attention';
 import { complianceStatusFilterOptions, normalizeComplianceStatus } from '@/lib/compliance';
 import { matchesWorkView, workFilterHref, type WorkFilters } from '@/lib/work-filters';
@@ -146,20 +146,9 @@ export function CombinedDashboard({
               <Link className={showEveryone ? 'active' : ''} href={fullQueue ? workHref({ owner: 'all' }) : '/?owner=all'}>Everyone</Link>
             </nav>
           ) : null}
-          {!fullQueue && <TaskDrawer>
-            <div className="cdash-quick-add">
-              <SaveForm action={createWorkspaceTask} resetAfterSave success="Task created.">
-                {!canViewEveryone ? <input type="hidden" name="assignedTo" value={currentUserId} /> : null}
-                <label><span>Task</span><input name="title" maxLength={240} placeholder="What needs to get done?" required /></label>
-                <div className="cdash-form-row">
-                  <label><span>Due date</span><input type="date" name="dueDate" /></label>
-                  <label><span>Priority</span><select name="priority" defaultValue="normal"><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select></label>
-                </div>
-                {canViewEveryone ? <label><span>Assigned to</span><select name="assignedTo" defaultValue={currentUserId}>{members.map((member) => <option value={member.user_id} key={member.user_id}>{personLabel(member)}</option>)}</select></label> : null}
-                <button type="submit">Add task</button>
-              </SaveForm>
-            </div>
-          </TaskDrawer>}
+          {!fullQueue && <AddTask currentUserId={currentUserId} members={members} canManageAll={canViewEveryone}
+            complianceRecords={complianceItems.filter(item => !item.archived_at && !['complete', 'discontinued'].includes(item.status))}
+            timeZone={timeZone} />}
         </div>
       </header>
 
@@ -175,18 +164,14 @@ export function CombinedDashboard({
         <p className="attention-breakdown">{complianceWork.length} compliance record{complianceWork.length === 1 ? '' : 's'} + {openTasks.length} open task{openTasks.length === 1 ? '' : 's'}. Snoozed work excluded.</p>
         {showEveryone ? <p className="attention-breakdown">The sidebar badge always shows your personal work.</p> : null}
 
-        <p>The cards show compliance deadlines and tasks. Your attention queue also includes active In progress and Submitted records. Snoozed records stay in the deadline cards but leave the queue until their return date. Records awaiting a schedule are also excluded from the queue.</p>
-        <p>{overdueCompliance.length + dueSoonCompliance.length} records in the compliance cards − {deferredCardCount} snoozed or awaiting schedule + {additionalWorkCount} other active records = {complianceWork.length} compliance records needing attention. Add {openTasks.length} open task{openTasks.length === 1 ? '' : 's'} for {total} total. Overdue tasks are already included in open tasks.</p>
+        <p>Deadline cards include records outside the queue ({deferredCardCount} snoozed or awaiting dates). The queue includes {additionalWorkCount} other active records. Overdue tasks are included in open tasks.</p>
       </details> : null}
 
-      {dueReminders.length > 0 && !fullQueue ? (
-        <section className="cdash-card cdash-reminders" aria-labelledby="dashboard-task-reminders">
-          <div className="cdash-card-head"><div><h2 id="dashboard-task-reminders"><Bell aria-hidden="true" /> Task reminders</h2><p>{dueReminders.length} reminder{dueReminders.length === 1 ? '' : 's'} need your attention</p></div><Link href={tasksHref}>View tasks <ChevronRight aria-hidden="true" /></Link></div>
-          <div className="cdash-reminder-list">
-            {dueReminders.map((task) => <article key={`dashboard-reminder-${task.id}`}><div><strong><Link href={taskHref(task.id)}>{task.title}</Link></strong><span>Reminded {formatTaskReminder(task.reminder_at, timeZone)}</span></div><div><SaveForm action={snoozeWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Snooze</button></SaveForm><SaveForm action={dismissWorkspaceTaskReminder}><input type="hidden" name="taskId" value={task.id} /><button type="submit">Dismiss</button></SaveForm></div></article>)}
-          </div>
-        </section>
-      ) : null}
+      {!fullQueue && dueReminders.length > 0 && (
+        <Link className="due-task-link" href={tasksHref}><Bell size={16} aria-hidden="true" />
+          {dueReminders.length} task reminder{dueReminders.length === 1 ? '' : 's'} due · Review in Tasks
+        </Link>
+      )}
 
       {fullQueue ? <>
         <form className="work-search" action="/work">
@@ -224,7 +209,7 @@ export function CombinedDashboard({
                 <input type="hidden" name="taskId" value={entry.task.id} /><input type="hidden" name="complete" value="true" />
                 <button className="cdash-check" type="submit" aria-label={`Complete ${entry.task.title}`}><Circle aria-hidden="true" /><Check aria-hidden="true" /></button>
               </SaveForm>
-              <div><span className="cdash-type task">Task</span><h3><Link href={taskHref(entry.task.id)}>{entry.task.title}</Link></h3><p>{dateMeta(entry.task.due_date, 'Due', today)}{!personal && <> · {personLabel(membersById.get(entry.task.assigned_to))}</>}{entry.task.compliance_items ? <> · <RecordLink id={`linked-${entry.task.id}`} className="cdash-record-link" href={`/items/${entry.task.compliance_items.id}`}><Link2 aria-hidden="true" />{entry.task.compliance_items.item_name}</RecordLink></> : null}</p></div>
+              <div><span className="cdash-type task">{entry.task.assigned_to === currentUserId && taskReminderIsDue(entry.task) ? 'Reminder due' : 'Task'}</span><h3><Link href={taskHref(entry.task.id)}>{entry.task.title}</Link></h3><p>{dateMeta(entry.task.due_date, 'Due', today)}{!personal && <> · {personLabel(membersById.get(entry.task.assigned_to))}</>}{entry.task.compliance_items ? <> · <RecordLink id={`linked-${entry.task.id}`} className="cdash-record-link" href={`/items/${entry.task.compliance_items.id}`}><Link2 aria-hidden="true" />{entry.task.compliance_items.item_name}</RecordLink></> : null}</p></div>
               {entry.task.priority === 'high' ? <span className="cdash-priority">High priority</span> : null}
               <Link className="cdash-row-link" href={taskHref(entry.task.id)} aria-label={`Open task ${entry.task.title}`}><ChevronRight aria-hidden="true" /></Link>
             </article>

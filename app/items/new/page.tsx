@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createComplianceItem } from '@/app/actions/items';
-import { NewItemNotesDisclosure, NewItemSchedulePreview } from '@/components/new-item-form-client';
+import { NewItemNotesDisclosure, NewItemSchedulePreview, RefreshChoices } from '@/components/new-item-form-client';
 import { frequencyLabelOptions } from '@/lib/compliance';
 import { canCreateComplianceItems } from '@/lib/roles';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -174,31 +174,51 @@ export default async function NewItemPage() {
     <main className="form-page new-item-page">
       <section className="new-item-shell" aria-labelledby="new-item-heading">
         <nav className="new-item-breadcrumb" aria-label="Breadcrumb">
-          <Link href="/items">Items</Link>
+          <Link href="/items">Records</Link>
           <span aria-hidden="true">/</span>
-          <span>New item</span>
+          <span>New record</span>
         </nav>
 
         <header className="new-item-header">
-          <div className="setup-brand-row"><span className="brand-mark">FF</span><span>FF Compliance</span></div>
-          <p className="eyebrow">New item</p>
-          <h1 id="new-item-heading">Add a compliance item</h1>
+          <h1 id="new-item-heading">Add record</h1>
           <p>Create a renewal, report, permit, audit, inspection, or internal compliance reminder. Only the name is required.</p>
         </header>
 
         <form id={newItemFormId} data-new-item-form="true" action={createComplianceItem} className="new-item-form">
-          <section className="new-item-card" aria-labelledby="new-item-identity">
-            <div className="new-item-section-head">
-              <span>1</span>
-              <h2 id="new-item-identity">Identity</h2>
-            </div>
-
-            <div className="new-item-grid new-item-grid-three">
+          <section className="new-item-card" aria-label="Record information">
+            <div className="new-item-grid new-item-grid-two">
               <label className="new-item-field new-item-full new-item-name-field">
-                <span className="new-item-label">Item name <span className="new-item-required" aria-hidden="true">*</span></span>
+                <span className="new-item-label">Record name <span className="new-item-required" aria-hidden="true">*</span></span>
                 <input className="new-item-name-input" name="itemName" placeholder="USCG Certificate of Documentation" required />
               </label>
-
+              <label className="new-item-field">
+                <span className="new-item-label">Vessel</span>
+                <select name="vesselId" defaultValue="">
+                  <option value="">Company-wide</option>
+                  {(vessels ?? []).map((vessel) => <option value={vessel.id} key={vessel.id}>{vessel.name}</option>)}
+                </select>
+              </label>
+              <label className="new-item-field">
+                <span className="new-item-label">Assigned to</span>
+                <select name="ownerCurrent" defaultValue="">
+                  <option value="">Unassigned</option>
+                  {owners.filter((owner) => !owner.code.includes('/') && !owner.code.includes('-->')).map((owner) => <option value={owner.code} key={owner.code}>{owner.label}</option>)}
+                </select>
+              </label>
+              <label className="new-item-field">
+                <span className="new-item-label">Expiration / due date</span>
+                <input name="expirationDate" type="date" />
+              </label>
+              <label className="new-item-field">
+                <span className="new-item-label">Frequency</span>
+                <select name="frequencyLabel" defaultValue="Annually">
+                  {frequencyLabelOptions.map((frequency) => <option value={frequency} key={frequency}>{frequency}</option>)}
+                </select>
+              </label>
+            </div>
+            <details className="record-options">
+              <summary>Additional details</summary>
+              <div className="new-item-grid new-item-grid-three">
               <div className="new-item-field">
                 <span className="new-item-label" id="new-item-agency-label">Agency / Type</span>
                 <select name="agencyId" defaultValue="" aria-labelledby="new-item-agency-label">
@@ -207,11 +227,11 @@ export default async function NewItemPage() {
                     <option value={agency.id} key={agency.id}>{agency.name}</option>
                   ))}
                 </select>
-                <p className="form-note">Need a new agency? Add it in <Link href="/settings/lists">Reference lists</Link>, then choose it here.</p>
+                <p className="form-note">Need a new agency? Add it in <Link href="/settings/lists" target="_blank" rel="noopener">Reference lists (new tab)</Link>, then return here. <RefreshChoices /></p>
               </div>
 
               <label className="new-item-field">
-                <span className="new-item-label">Item number</span>
+                <span className="new-item-label">Record number</span>
                 <input name="itemNumber" placeholder="Certificate or permit number" />
               </label>
 
@@ -221,33 +241,8 @@ export default async function NewItemPage() {
                   {complianceAreas.map((area) => <option value={area} key={area}>{area}</option>)}
                 </select>
               </label>
-            </div>
-          </section>
 
-          <section className="new-item-card" aria-labelledby="new-item-assignment">
-            <div className="new-item-section-head">
-              <span>2</span>
-              <h2 id="new-item-assignment">Assignment</h2>
-            </div>
-
-            <div className="new-item-grid new-item-grid-two">
-              <label className="new-item-field">
-                <span className="new-item-label">Vessel</span>
-                <select name="vesselId" defaultValue="">
-                  <option value="">Company-wide</option>
-                  {(vessels ?? []).map((vessel) => <option value={vessel.id} key={vessel.id}>{vessel.name}</option>)}
-                </select>
-              </label>
-
-              <label className="new-item-field">
-                <span className="new-item-label">Assigned to</span>
-                <select name="ownerCurrent" defaultValue="">
-                  <option value="">Unassigned</option>
-                  {owners.filter((owner) => !owner.code.includes('/') && !owner.code.includes('-->')).map((owner) => <option value={owner.code} key={owner.code}>{owner.label}</option>)}
-                </select>
-              </label>
-            </div>
-
+              </div>
             <div className="new-item-owner-grid">
               <span className="new-item-label">Supporting owners <small>(optional)</small></span>
               <div>
@@ -261,35 +256,17 @@ export default async function NewItemPage() {
               <p className="new-item-help">Supporting owners can view and contribute. The assigned owner remains the primary person responsible.</p>
             </div>
 
-          </section>
 
-          <section className="new-item-card new-item-schedule-card" aria-labelledby="new-item-schedule">
-            <div className="new-item-section-head">
-              <span>3</span>
-              <h2 id="new-item-schedule">Schedule</h2>
-            </div>
-
-            <div className="new-item-grid new-item-grid-three">
-              <label className="new-item-field">
-                <span className="new-item-label">Frequency</span>
-                <select name="frequencyLabel" defaultValue="Annually">
-                  {frequencyLabelOptions.map((frequency) => <option value={frequency} key={frequency}>{frequency}</option>)}
-                </select>
-              </label>
-
+            </details>
+            <details className="record-options">
+              <summary>Start date and reminders</summary>
               <label className="new-item-field">
                 <span className="new-item-label">Start working on</span>
                 <input name="startWorkingOn" type="date" />
               </label>
-
-              <label className="new-item-field">
-                <span className="new-item-label">Expiration / due date</span>
-                <input name="expirationDate" type="date" />
-              </label>
-            </div>
-
-            <NewItemSchedulePreview formId={newItemFormId} />
-            <p className="new-item-schedule-note">Default cadence is <strong>14, 7, and 3 days before</strong> the due date. You can refine lead times, one-off dates, and recipients from the item&rsquo;s <span>Reminder schedule</span> after creating it.</p>
+              <NewItemSchedulePreview formId={newItemFormId} />
+              <p className="new-item-schedule-note">Default reminders run 14, 7 and 3 days before expiration. Adjust recipients and timing after saving.</p>
+            </details>
           </section>
 
           <NewItemNotesDisclosure>
@@ -310,10 +287,10 @@ export default async function NewItemPage() {
           </NewItemNotesDisclosure>
 
           <div className="new-item-form-footer">
-            <p>Only Item name is required. Reminder details can be refined after creating.</p>
+            <p>You can change reminders after saving.</p>
             <div>
               <Link className="secondary-link" href="/items">Cancel</Link>
-              <button type="submit">Create item</button>
+              <button type="submit">Add record</button>
             </div>
           </div>
         </form>

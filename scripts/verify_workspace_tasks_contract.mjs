@@ -48,7 +48,8 @@ test('task UI provides required MVP views and controls', () => {
   assert.match(page, /Everyone<\/Link>/);
   assert.match(page, />Completed</);
   assert.match(page, />Archived</);
-  assert.match(page, /action=\{createWorkspaceTask\}/);
+  assert.match(page, /<AddTask /);
+  assert.match(readFileSync('components/add-task.tsx', 'utf8'), /action=\{createWorkspaceTask\}/);
   assert.match(page, /action=\{updateWorkspaceTask\}/);
   assert.match(page, /action=\{setWorkspaceTaskCompletion\}/);
   assert.match(page, /action=\{setWorkspaceTaskArchived\}/);

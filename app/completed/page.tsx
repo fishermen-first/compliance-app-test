@@ -156,8 +156,8 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
           allHref={completedHref(searchParams, { collection: 'all', owner: undefined })} />}
         {mine && !mapped.length && <AssignmentNotice />}
         <nav className="work-scope" aria-label="Record view">
-          <Link href={allScope ? '/items?collection=all' : '/items'}>Non-archived</Link>
-          <Link className="active" aria-current="page" href={allScope ? '/completed?collection=all' : '/completed'}>Completed</Link>
+          <Link href={allScope ? '/items?collection=all' : '/items'}>Current records</Link>
+          <Link className="active" aria-current="page" href={allScope ? '/completed?collection=all' : '/completed'}>Completion history</Link>
           <Link href={allScope ? '/items?view=archived&collection=all' : '/items?view=archived'}>Archived</Link>
         </nav>
         <section className="panel queue-filter-panel" aria-label="Completed filters">
@@ -189,7 +189,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
           <div className="panel-heading">
             <div>
               <span>{sorted.length} records</span>
-              <h2>Proof archive</h2>
+              <h2>Completion history</h2>
             </div>
           </div>
 
@@ -197,7 +197,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
             <table className="redesign-table owner-records" aria-label="Completed compliance records">
               <thead>
                 <tr>
-                  <th><SortHeader dir={dir} label="Item" searchParams={searchParams} sort={sort} sortKey="item" /></th>
+                  <th><SortHeader dir={dir} label="Record" searchParams={searchParams} sort={sort} sortKey="item" /></th>
                   <th><SortHeader dir={dir} label="Vessel" searchParams={searchParams} sort={sort} sortKey="vessel" /></th>
                   {!mine && <th><SortHeader dir={dir} label="Assigned to" searchParams={searchParams} sort={sort} sortKey="owner" /></th>}
                   <th><SortHeader dir={dir} label="Completed" searchParams={searchParams} sort={sort} sortKey="completed" /></th>

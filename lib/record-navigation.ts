@@ -1,6 +1,6 @@
 const origins = new Map([
   ['/', 'Dashboard'], ['/items', 'Compliance records'], ['/work', 'Work queue'],
-  ['/calendar', 'Schedule'], ['/completed', 'Completed']
+  ['/tasks', 'Tasks'], ['/calendar', 'Schedule'], ['/completed', 'Completed']
 ]);
 
 export function recordOrigin(value: unknown) {

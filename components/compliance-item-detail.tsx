@@ -201,6 +201,8 @@ export function ComplianceItemDetail({
   referenceContacts = [],
   referenceContactGroups = [],
   linkedTasks = [],
+  taskView,
+  relatedAction,
   canUpdateStatus,
   canCompleteItem,
   canEditCore,
@@ -223,6 +225,8 @@ export function ComplianceItemDetail({
   agencyOptions?: AgencyOption[];
   referenceContacts?: ReferenceContactOption[];
   referenceContactGroups?: ReferenceContactGroupOption[];
+  taskView?: 'mine' | 'all';
+  relatedAction?: React.ReactNode;
   linkedTasks?: Array<{
     id: string;
     title: string;
@@ -244,7 +248,7 @@ export function ComplianceItemDetail({
 }) {
   const canManageQueue = canEditCore;
   const readOnly = !canUpdateStatus && !canCompleteItem && !canEditCore;
-  const RelatedTasks = personal ? 'details' : 'article';
+
   if (item.archived_at) { canUpdateStatus = false; canCompleteItem = false; canEditCore = false; canManageReminders = false; }
   const nextDates = proposedNextDates(item);
   const canCreateNext = Boolean(nextDates.nextExpirationDate);
@@ -291,6 +295,8 @@ export function ComplianceItemDetail({
             {(!personal || readOnly) && <span className="own-chip">{assignedToLabel}</span>}
             <span>Start {formatDate(item.start_working_on)}</span>
             <span>Expires {formatDate(item.expiration_date)}</span>
+            {nextReminder && <span>Next reminder {formatDate(nextReminder)}</span>}
+            {item.sharepoint_url && <a href={item.sharepoint_url}>Open document</a>}
           </div>
         </div>
         <div className="item-status-top">
@@ -299,11 +305,10 @@ export function ComplianceItemDetail({
         </div>
       </div>
 
-      {(!personal || canManageQueue || item.archived_at || item.awaiting_schedule || (item.snoozed_until && item.snoozed_until > workspaceDate)) && <div className="workflow-notice">
-        <div><strong>{item.archived_at ? 'Archived record' : item.awaiting_schedule ? 'Awaiting schedule' : item.snoozed_until && item.snoozed_until > workspaceDate ? `Snoozed until ${formatDate(item.snoozed_until)}` : personal ? 'Actions' : 'Queue controls'}</strong>
+      {(item.archived_at || item.awaiting_schedule || (item.snoozed_until && item.snoozed_until > workspaceDate)) && <div className="workflow-notice">
+        <div><strong>{item.archived_at ? 'Archived record' : item.awaiting_schedule ? 'Awaiting schedule' : `Snoozed until ${formatDate(item.snoozed_until ?? null)}`}</strong>
           {item.archived_at ? <p>{item.archive_reason}{(!personal || canManageQueue) && ' · Restore this record before making changes.'}</p> : item.awaiting_schedule && !readOnly ? <p>Set the next dates or mark In progress when work resumes.</p> : item.snoozed_until && item.snoozed_until > workspaceDate ? <p>{item.snooze_reason || 'Hidden from Needs attention. Expiration and reminders are unchanged.'}</p> : null}
         </div>
-        {canManageQueue ? <ItemQueueControls secondaryArchive={personal} itemId={item.id} itemName={item.item_name} itemPathPrefix={itemPathPrefix} archivedAt={item.archived_at} snoozedUntil={item.snoozed_until} snoozeReason={item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(item.status)} today={workspaceDate} /> : null}
       </div>}
       {readOnly && (personal || !item.archived_at) ? (
         <section className="owner-notice-panel setup-warning-panel item-access-notice">
@@ -321,24 +326,13 @@ export function ComplianceItemDetail({
       ) : null}
 
       {!canUpdateStatus && <p className="last-note">Last note: {item.status_notes || 'No status note yet.'}</p>}
-      {!personal && <details className="owner-fold">
-        <summary>Workflow steps</summary>
-        <div className="wf-strip" aria-label="Compliance workflow">
-          {workflowSteps.map((step, index) => (
-            <article className={`step${index < currentStep ? ' is-past' : ''}${index === currentStep ? ' is-now' : ''}`} key={step.label}>
-              <b>{step.label}</b>
-              <span>{step.copy}</span>
-            </article>
-          ))}
-        </div>
-      </details>}
       <div className="detail-layout">
         <div className="primary-detail-column">
           {(canUpdateStatus || canCompleteNow) ? (
             <article className="detail-card act-card">
               <div>
-                {!personal && <p className="eyebrow">Update status</p>}
-                <h2>Status and note</h2>
+                <h2>Update record</h2>
+                {item.instructions && <details className="record-instructions"><summary>Instructions</summary><p>{item.instructions}</p></details>}
               </div>
               {canUpdateStatus ? (
                 <SaveForm action={updateComplianceItemStatus} resetAfterSave success="Status and note saved." id={statusFormId}>
@@ -377,17 +371,28 @@ export function ComplianceItemDetail({
               </div>
               {canUpdateStatus ? (
                 <>
-                  {personal && <p className="last-note">Latest note: {item.status_notes || 'No status note yet.'}</p>}
+                  {item.status_notes && <p className="last-note">Latest note: {item.status_notes}</p>}
                   <textarea className="note-input" form={statusFormId} name="notes" aria-label="Status note" placeholder="Add a status note…" rows={3} />
-                  {!personal && <p className="last-note">Last note: {item.status_notes || 'No status note yet.'}</p>}
-                  <button form={statusFormId} type="submit" className="secondary-action">{personal ? 'Save update' : 'Save status and note'}</button>
+                  <button form={statusFormId} type="submit" className="secondary-action save-update">Save update</button>
                 </>
               ) : null}
             </article>
           ) : null}
 
           <details className="detail-card owner-fold">
-            <summary>Record details and recurrence</summary>
+            <summary>Record details</summary>
+              {!personal && <details className="owner-fold">
+                <summary>Workflow steps</summary>
+                <div className="wf-strip" aria-label="Compliance workflow">
+                  {workflowSteps.map((step, index) => (
+                    <article className={`step${index < currentStep ? ' is-past' : ''}${index === currentStep ? ' is-now' : ''}`} key={step.label}>
+                      <b>{step.label}</b>
+                      <span>{step.copy}</span>
+                    </article>
+                  ))}
+                </div>
+              </details>}
+
             <div className="panel-heading" style={{ padding: 0, borderBottom: 0 }}>
               <div>
                 <p className="eyebrow">Details</p>
@@ -421,19 +426,19 @@ export function ComplianceItemDetail({
         </div>
 
         <aside className="detail-right-rail">
-          <RelatedTasks className={personal ? 'detail-card owner-fold' : 'detail-card linked-task-card'}>
-            {personal && <summary>Related tasks ({linkedTasks.length})</summary>}
-            <div className="linked-task-card-head"><div><p className="eyebrow">Tasks</p><h2>Related work</h2></div><Link href={`/tasks`}>View all tasks</Link></div>
+          {(linkedTasks.length > 0 || relatedAction) && <details className="detail-card owner-fold">
+            <summary>Related tasks ({linkedTasks.length})</summary>
+            {relatedAction}
             {linkedTasks.length ? (
               <ul className="linked-task-list">
-                {linkedTasks.map((task) => <li key={task.id}><span className={`linked-task-check${task.status === 'completed' ? ' is-complete' : ''}`} aria-hidden="true" /><div><strong>{task.title}</strong><span>{task.profiles?.full_name ?? task.profiles?.email ?? 'Workspace user'} · {task.due_date ? `Due ${formatDate(task.due_date)}` : 'No due date'}{task.priority === 'high' ? ' · High priority' : ''}</span></div></li>)}
+                {linkedTasks.map((task) => <li key={task.id}><span className={`linked-task-check${task.status === 'completed' ? ' is-complete' : ''}`} aria-hidden="true" /><div><strong>{taskView ? <Link href={`/tasks?view=${taskView}&status=${task.status}&task=${task.id}#task-${task.id}`}>{task.title}</Link> : task.title}</strong><span>{task.profiles?.full_name ?? task.profiles?.email ?? 'Workspace user'} · {task.due_date ? `Due ${formatDate(task.due_date)}` : 'No due date'}{task.priority === 'high' ? ' · High priority' : ''}</span></div></li>)}
               </ul>
             ) : <p className="linked-task-empty">No tasks are linked to this compliance record.</p>}
             <p className="carry-note">Task completion does not change this compliance record’s status.</p>
-          </RelatedTasks>
+          </details>}
 
           <details className="detail-card owner-fold">
-            <summary>Reminder settings</summary>
+            <summary>Reminders</summary>
             <ul className="reminder-card-list">
               <li><strong>Start-working reminder</strong><span className="send-pill">{startRule?.active ? 'Active' : 'Off'}</span></li>
               <li><strong>Before-expiration reminder</strong><span>{activeExpirationLeadTimes.length ? `${joinLeadTimes(activeExpirationLeadTimes)} days before` : 'Off'}</span></li>
@@ -464,7 +469,7 @@ export function ComplianceItemDetail({
           </details>
 
           <details className="detail-card owner-fold">
-            <summary>Status history</summary>
+            <summary>Activity history</summary>
             {history.length === 0 ? <p>No status changes recorded yet.</p> : null}
             {history.map((entry, index) => (
               <div className={`tl-ev${index === 0 ? ' is-current' : ''}`} key={`${entry.changed_at}-${entry.to_status}`}>
@@ -477,6 +482,10 @@ export function ComplianceItemDetail({
               </div>
             ))}
           </details>
+          {canManageQueue ? <details className="detail-card owner-fold record-actions">
+            <summary>{item.archived_at ? 'Restore record' : 'More actions'}</summary>
+            <ItemQueueControls itemId={item.id} itemName={item.item_name} itemPathPrefix={itemPathPrefix} archivedAt={item.archived_at} snoozedUntil={item.snoozed_until} snoozeReason={item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(item.status)} today={workspaceDate} />
+          </details> : null}
         </aside>
       </div>
     </section>
