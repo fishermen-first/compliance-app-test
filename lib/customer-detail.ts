@@ -78,6 +78,7 @@ export type CustomerDetail = {
   itemCount: number;
   ownerCodes: CustomerOwnerCode[];
   ownerCodeCount: number;
+  unresolvedCodeCount: number;
   userCount: number;
   pendingInvitationCount: number;
   gates: Gate[];
@@ -339,6 +340,7 @@ async function loadCustomerDetail(customerId: string, mode: 'full' | 'summary' =
     itemCount,
     ownerCodes: ownerCodeOptions,
     ownerCodeCount: ownerCodeOptions.length,
+    unresolvedCodeCount: totalOwnerCodes - mappedOwnerCodes,
     userCount: activeCustomerMemberships.length + pendingInvitations.length,
     pendingInvitationCount: pendingInvitations.length,
     gates,

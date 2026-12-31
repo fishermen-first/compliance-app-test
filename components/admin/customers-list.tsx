@@ -32,16 +32,18 @@ export function CustomersList({ rows }: { rows: CompanyIndexRow[] }) {
         {visible.map((row) => (
           <li key={row.id}>
             <div>
-              <Link className="ff-name" href={row.href}>
+              <Link className="ff-name" href={row.homeHref}>
                 {row.name}
               </Link>
               <small>
                 {row.userCount - row.pendingInvitationCount} active · {row.pendingInvitationCount} pending
               </small>
             </div>
-            <span className={row.next ? 'ff-wait' : 'ff-live'}>{row.label}</span>
+            <span className={row.active ? 'ff-live' : 'ff-wait'}>{row.label}</span>
             <div className="ff-actions">
-              {row.next && row.next !== 'users' && <Link href={row.href}>{row.action}</Link>}
+              {row.next && row.next !== 'users' && (
+                <Link href={row.href}>{row.next === 'codes' && row.review ? row.review : row.action}</Link>
+              )}
               {row.reason ? (
                 <button className="cd-button" disabled title={row.reason}>
                   + User

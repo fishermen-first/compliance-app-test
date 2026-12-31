@@ -212,7 +212,7 @@ function ImportReview({
           <Metric label="Quarter periods" value={importReview.metrics.periodLabelCount} detail={importReview.metrics.periodLabels.length ? importReview.metrics.periodLabels.join(', ') : 'No Q1-Q4 labels imported'} />
         </div>
 
-        <div className="cd-section-grid">
+        <div className="cd-section-grid ff-review-grid">
           <section className="cd-panel">
             <div className="cd-panel-head">
               <h2>Latest import</h2>
@@ -237,12 +237,12 @@ function ImportReview({
             <form action={applyComplianceWorkbookImport} className="cd-list cd-import-resolution-list">
               <input type="hidden" name="companyId" value={customer.id} />
               {latest ? <input type="hidden" name="importRunId" value={latest.id} /> : null}
-              <div className="cd-row head warning-row"><span>Issue</span><span>Row</span><span>Severity</span></div>
+              <div className="cd-row head warning-row"><span>Issue</span><span>Row</span><span>{importReview.issues.length ? 'Issue type' : 'Severity'}</span></div>
               {importReview.issues.length > 0 ? importReview.issues.map((issue) => (
                 <div className="cd-row warning-row import-issue-row" key={issue.id}>
                   <strong>{issue.message}</strong>
                   <span>{issue.source_row_number ?? '-'}</span>
-                  <span className={`cd-chip ${statusChip(issue.severity)}`}>{issue.issue_type}</span>
+                  <span className={`cd-chip ${statusChip(issue.severity)}`}>{issue.issue_type.replaceAll('_', ' ')}</span>
                   <ImportResolutionControls issue={issue} referenceLists={referenceLists} />
                 </div>
               )) : importReview.warnings.length === 0 ? (
@@ -383,7 +383,7 @@ function Diagnostics({ workspace }: { workspace: AdminCustomerWorkspace }) {
           <Metric label="First login" value={diagnostics.firstLoginVerified ? 'Yes' : 'No'} detail="Derived from auth last sign-in" />
         </div>
 
-        <div className="cd-section-grid">
+        <div className="cd-section-grid ff-review-grid">
           <section className="cd-panel">
             <div className="cd-panel-head"><h2>Reminder send log</h2><span className="cd-chip info">{diagnostics.reminderLogs.length}</span></div>
             <div className="cd-list">
@@ -393,7 +393,10 @@ function Diagnostics({ workspace }: { workspace: AdminCustomerWorkspace }) {
               ) : diagnostics.reminderLogs.map((log) => (
                 <div className="cd-row diag-row" key={log.id}>
                   <strong>{log.recipient_email}</strong>
-                  <span>{log.failure_reason ?? log.subject}</span>
+                  <span>
+                    {log.subject}
+                    {log.failure_reason && <small className="ff-delivery-error">{log.failure_reason}</small>}
+                  </span>
                   <span className={`cd-chip ${statusChip(log.status)}`}>{log.status}</span>
                   <span>{formatDate(log.scheduled_for)}</span>
                 </div>
@@ -489,7 +492,8 @@ export default async function CustomerSectionPage({ params, searchParams }: Cust
 
   if (params.section === 'overview' || params.section === 'setup') {
     const state = setupState(await getCustomerDetail(params.customerId));
-    redirect(state.href + (searchParams?.message ? '?message=' + encodeURIComponent(searchParams.message) : ''));
+    const destination = params.section === 'overview' ? state.homeHref : state.href;
+    redirect(destination + (searchParams?.message ? '?message=' + encodeURIComponent(searchParams.message) : ''));
   }
   const workspace = await getAdminCustomerWorkspace(params.customerId);
   const referenceLists = params.section === 'lists' || params.section === 'import'

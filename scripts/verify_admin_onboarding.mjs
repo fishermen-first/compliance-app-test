@@ -164,3 +164,16 @@ test('directory and detail agree on exemptions, FF admin exclusions and login ve
     tables.company_memberships.pop();
   }
 });
+
+test('verified customers stay active while outstanding codes still block invitations', () => {
+  const customer = company(4);
+  customer.gates.find(gate => gate.id === 'codes').done = false;
+  for (const [unresolvedCodeCount, expected] of [[1, '1 code needs review'], [3, '3 codes need review']]) {
+    const state = readiness.setupState({ ...customer, unresolvedCodeCount });
+    assert.equal(state.label, 'Active');
+    assert.equal(state.review, expected);
+    assert.equal(state.href, '/admin/customers/abc/codes');
+    assert.equal(state.homeHref, '/admin/customers/abc/users');
+    assert.match(state.reason, /exempt every owner code/);
+  }
+});

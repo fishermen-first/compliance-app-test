@@ -43,9 +43,15 @@ export default async function CustomerLayout({ children, params }: CustomerLayou
       </header>
       <div className="ff-line">
         <h1>{customer.name}</h1>
-        <span className={state.next ? 'ff-wait' : 'ff-live'}>{state.label}</span>
+        <span className={state.active ? 'ff-live' : 'ff-wait'}>{state.label}</span>
       </div>
-      {state.next && (
+      {state.active && state.next === 'codes' && (
+        <p className="ff-review-note">
+          <Link href={state.href}>{state.review || 'Review owner codes'}</Link>
+          {' · '}Invitations paused
+        </p>
+      )}
+      {state.next && !(state.active && state.next === 'codes') && (
         <section className="ff-setup" aria-label="Setup progress">
           <ol>
             {steps.map((step, i) => (
