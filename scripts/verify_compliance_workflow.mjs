@@ -139,7 +139,7 @@ test('migration and authorized workflow run against isolated Postgres', async (t
  assert.equal(daysUntil(dated.start_working_on,today),1);
  assert.equal(displayState(dated,today),'Not due yet');
  assert.equal(itemIsOverdue(dated,today),false);
- assert.equal(isWorkQueueItem(dated,today),false);
+ assert.equal(isWorkQueueItem(dated,today),true, 'expiration today takes precedence over a future start');
  assert.equal(displayState(dated,'2026-11-06'),'Due');
  assert.equal(itemIsOverdue(dated,'2026-11-06'),true);
 });

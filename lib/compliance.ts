@@ -58,7 +58,7 @@ export function itemHasAnyOwnerCode(item: Pick<ComplianceItem, 'owner_codes' | '
 }
 
 export const storedStatusLabels: Record<ComplianceItemStatus, string> = {
-  not_started: 'Not due yet',
+  not_started: 'Not started',
   in_progress: 'In progress',
   submitted: 'Submitted',
   complete: 'Complete',
@@ -134,10 +134,23 @@ export function displayState(item: Pick<ComplianceItem, 'status' | 'start_workin
   return 'Due';
 }
 
+export function workflowLabel(state: DisplayState) {
+  if (state === 'Due') return 'Ready to start';
+  if (state === 'Not due yet') return 'Upcoming';
+  return state;
+}
+
+export function expirationBucket(item: Pick<ComplianceItem, 'status' | 'expiration_date' | 'archived_at'>, today: string) {
+  if (item.archived_at || item.status === 'complete' || item.status === 'discontinued') return null;
+  const days = daysUntil(item.expiration_date, today);
+  if (days === null) return null;
+  if (days < 0) return 'overdue';
+  if (days === 0) return 'today';
+  return days <= 30 ? 'due' : 'later';
+}
+
 export function itemIsOverdue(item: Pick<ComplianceItem, 'status' | 'expiration_date' | 'archived_at'>, today = workspaceToday()) {
-  if (item.archived_at || item.status === 'complete' || item.status === 'discontinued') return false;
-  const expirationDays = daysUntil(item.expiration_date, today);
-  return expirationDays !== null && expirationDays < 0;
+  return expirationBucket(item, today) === 'overdue';
 }
 
 export function displayStateParam(item: Pick<ComplianceItem, 'status' | 'start_working_on' | 'expiration_date' | 'awaiting_schedule' | 'archived_at' | 'snoozed_until'>, today = workspaceToday()) {
@@ -146,9 +159,9 @@ export function displayStateParam(item: Pick<ComplianceItem, 'status' | 'start_w
 
 export const complianceStatusFilterOptions = [
   { value: 'awaiting_schedule', label: 'Awaiting schedule' },
-  { value: 'due', label: 'Due' },
+  { value: 'due', label: workflowLabel('Due') },
   { value: 'overdue', label: 'Overdue' },
-  { value: 'not_due_yet', label: 'Not due yet' },
+  { value: 'not_due_yet', label: workflowLabel('Not due yet') },
   { value: 'in_progress', label: 'In progress' },
   { value: 'submitted', label: 'Submitted' },
   { value: 'complete', label: 'Complete' },
@@ -190,7 +203,8 @@ export function isWorkQueueItem(item: Pick<ComplianceItem, 'status' | 'start_wor
   if (itemIsSnoozed(item, today) || item.awaiting_schedule) return false;
   if (item.archived_at || item.status === 'complete' || item.status === 'discontinued') return false;
   const state = displayState(item, today);
-  return state === 'Due' || state === 'In progress' || state === 'Submitted' || itemIsOverdue(item, today);
+  const deadline = expirationBucket(item, today);
+  return state === 'Due' || state === 'In progress' || state === 'Submitted' || deadline === 'overdue' || deadline === 'today';
 }
 
 export function formatDate(value: string | null) {

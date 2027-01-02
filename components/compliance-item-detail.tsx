@@ -166,7 +166,7 @@ function daysRemainingLabel(item: ComplianceItem, today: string) {
   const days = daysUntil(item.expiration_date, today);
   if (days === null) return 'No expiration date';
   if (days < 0) return `${Math.abs(days)} days overdue`;
-  if (days === 0) return 'Due today';
+  if (days === 0) return 'Expires today';
   if (days === 1) return '1 day remaining';
   return `${days} days remaining`;
 }
@@ -277,8 +277,8 @@ export function ComplianceItemDetail({
     .filter((code) => code !== item.owner_current)
     .map((code) => availableOwnerOptions.find((owner) => owner.code === code)?.display_name ?? code);
   const workflowSteps = [
-    { label: 'Not due yet', copy: 'Waiting for the start-working date.' },
-    { label: 'Due', copy: 'Office work can start.' },
+    { label: 'Upcoming', copy: 'Waiting for the start-working date.' },
+    { label: 'Ready to start', copy: 'Office work can start.' },
     { label: 'In progress', copy: 'Renewal or filing is underway.' },
     { label: 'Submitted', copy: item.agency_type ? 'Waiting on outside confirmation.' : 'Skipped - internal item.' },
     { label: 'Complete', copy: 'Completion recorded.' }

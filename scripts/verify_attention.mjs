@@ -35,7 +35,7 @@ const today = '2026-12-01';
 const item = (id, extra = {}) => ({ id, item_name: id, status: 'not_started', owner_current: 'ES', owner_codes: ['ES'], start_working_on: today, expiration_date: null, archived_at: null, awaiting_schedule: false, ...extra });
 
 test('attention reconciles deadlines, deferred work, active statuses, and tasks exactly once', () => {
-  const rows = [item('due'), item('overdue', { expiration_date: '2026-11-01' }),
+  const rows = [item('due', { expiration_date: '2026-12-02' }), item('overdue', { expiration_date: '2026-11-01' }),
     item('snoozed-overdue', { expiration_date: '2026-11-01', snoozed_until: '2026-12-10' }),
     item('submitted', { status: 'submitted' }), item('in-progress', { status: 'in_progress' }),
     item('future', { start_working_on: '2027-01-01' }), item('complete', { status: 'complete' }),
@@ -43,11 +43,11 @@ test('attention reconciles deadlines, deferred work, active statuses, and tasks 
     item('undated', { awaiting_schedule: true })];
   const summary = summarizeAttention(rows, [{ status: 'open', due_date: '2026-01-01' }, { status: 'completed' }, { status: 'open', archived_at: '2026-11-01' }], today);
   assert.equal(summary.total, 5);
-  assert.equal(summary.overdueCompliance.length, 2);
-  assert.equal(summary.dueSoonCompliance.length, 1);
+  assert.equal(summary.deadlines.overdue.length, 2);
+  assert.equal(summary.deadlines.due.length, 1);
   assert.equal(summary.deferredCardCount, 1);
   assert.equal(summary.additionalWorkCount, 2);
-  assert.equal(summary.overdueCompliance.length + summary.dueSoonCompliance.length - summary.deferredCardCount + summary.additionalWorkCount + summary.openTasks.length, summary.total);
+  assert.equal(summary.deadlines.overdue.length + summary.deadlines.due.length + summary.deadlines.today.length - summary.deferredCardCount + summary.additionalWorkCount + summary.openTasks.length, summary.total);
   assert.equal(summarizeAttention([rows[2]], [], '2026-12-10').total, 1);
 });
 
@@ -134,6 +134,7 @@ test('personal badge does not impersonate admins or guess a workspace; failures 
 });
 
 const uiLoad = loader({
+  '@/lib/compliance': { ...compliance, workspaceToday: () => today },
   'next/navigation': { useRouter: () => ({}), usePathname: () => '/work', useSearchParams: () => new URLSearchParams('page=2') },
   'next/link': ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
   '@/app/actions/tasks': {},
@@ -194,10 +195,9 @@ test('record origins retain filters and anchors only on allowed workspace routes
 });
 
 async function renderRecords(rows, searchParams, role = 'owner', page = 'items', mapped = true) {
-  const schedule = page === 'calendar';
   const Page = loader({
     '@/lib/fetch-all-rows': { fetchAllRows: async () => [] },
-    '@/lib/compliance': schedule ? { ...compliance, workspaceToday: () => today } : compliance,
+    '@/lib/compliance': { ...compliance, workspaceToday: () => today },
     'next/navigation': { usePathname: () => '/' + page, useSearchParams: () => new URLSearchParams(searchParams) },
     'next/link': ({ href, children }) => React.createElement('a', { href }, children),
     '@/components/customer-sidebar': { CustomerSidebar: () => null },
@@ -223,15 +223,16 @@ test('records reach page 10 and retain query, sort and columns across page 9', a
 test('dashboard links preserve scope and deadline results include deferred records without broadening access', async () => {
   const rows = [item('Deferred', { expiration_date: '2000-01-01', snoozed_until: '2099-12-31' }),
     item('Other', { expiration_date: '2000-01-01', owner_current: 'MA', owner_codes: ['MA'] }),
-    item('Due', { start_working_on: '2000-01-01', snoozed_until: '2099-12-31' })];
+    item('Due', { expiration_date: '2026-12-31', snoozed_until: '2099-12-31' }),
+    item('Today', { expiration_date: today, status: 'submitted' })];
   for (const scope of ['mine', 'all']) {
     const html = renderToStaticMarkup(React.createElement(CombinedDashboard, {
-      ...props, fullQueue: false, showEveryone: scope === 'all', complianceItems: scope === 'all' ? rows : [rows[0], rows[2]]
+      ...props, fullQueue: false, showEveryone: scope === 'all', complianceItems: scope === 'all' ? rows : [rows[0], rows[2], rows[3]]
     }));
-    for (const card of ['due', 'overdue']) {
+    for (const card of ['due', 'today', 'overdue']) {
       assert.ok(html.includes('/items?card=' + card + '&amp;scope=' + scope));
       const result = await renderRecords(rows, { card, scope });
-      assert.ok(result.includes('/items/' + (card === 'due' ? 'Due' : 'Deferred') + '?'));
+      assert.ok(result.includes('/items/' + (card === 'due' ? 'Due' : card === 'today' ? 'Today' : 'Deferred') + '?'));
       assert.equal(result.includes('/items/Other?'), card === 'overdue' && scope === 'all');
     }
     assert.ok(html.includes('/tasks?view=' + scope + '&amp;status=open&amp;due=overdue'));
@@ -363,7 +364,7 @@ test('dashboard previews five urgent rows, retains team links and keeps task ent
   }));
   assert.match(html, /<strong>8<\/strong> items need/);
   assert.equal(html.match(/class="cdash-work-row"/g).length, 5);
-  assert.equal(html.match(/<article>/g).length, 3);
+  assert.equal(html.match(/<article>/g).length, 4);
   assert.match(html, /href="\/calendar\?scope=all"/);
   assert.match(html, /href="\/work\?owner=all"/);
   assert.match(html, /<dialog[^>]*>.*name="title".*<\/dialog>/);
@@ -569,4 +570,63 @@ test('FF Admin records require admin access and keep search and archives within 
   assert.doesNotMatch(archived, /Permit|Safety/);
   query = 'q=missing';
   assert.match(await render(), /No matching records/);
+});
+
+test('expiration windows ignore workflow state, exclude closed work and preserve missing dates', () => {
+  const rows = [
+    item('past', { expiration_date: '2026-11-30', status: 'submitted' }),
+    item('now', { expiration_date: today }),
+    item('next', { expiration_date: '2026-12-02', status: 'in_progress' }),
+    item('edge', { expiration_date: '2026-12-31', start_working_on: '2026-12-24' }),
+    item('later', { expiration_date: '2027-01-01', start_working_on: null }),
+    item('undated', { start_working_on: null }),
+    item('done', { expiration_date: today, status: 'complete' }),
+    item('closed', { expiration_date: today, status: 'discontinued' }),
+    item('archived', { expiration_date: today, archived_at: today })
+  ];
+  const { deadlines, complianceWork, deferredCardCount } = summarizeAttention(rows, [], today);
+  const ids = entries => entries.map(entry => entry.id);
+  assert.deepEqual(ids(deadlines.overdue), ['past']);
+  assert.deepEqual(ids(deadlines.today), ['now']);
+  assert.deepEqual(ids(deadlines.due), ['next', 'edge']);
+  assert.deepEqual(ids(complianceWork), ['past', 'now', 'next', 'later', 'undated']);
+  assert.equal(deferredCardCount, 1);
+});
+
+test('76 mixed entries sort by deadline across dashboard and queue pages, then high priority and stable ID', () => {
+  const complianceItems = [
+    ...Array.from({ length: 71 }, (_, i) => item('Later' + String(i).padStart(2, '0'), { expiration_date: '2027-01-02' })).reverse(),
+    item('Tomorrow', { status: 'in_progress', expiration_date: '2026-12-02' }),
+    item('Past', { status: 'submitted', expiration_date: '2026-11-30' })
+  ];
+  const tasks = [props.tasks[0], { ...props.tasks[0], id: 'urgent', title: 'Urgent', due_date: '2026-12-02', priority: 'high' },
+    { ...props.tasks[0], id: 'now', title: 'Today', due_date: today }];
+  const render = page => renderToStaticMarkup(React.createElement(CombinedDashboard, {
+    ...props, complianceItems, tasks, fullQueue: Boolean(page), page: page || 1
+  }));
+  const titles = html => html.split('class="cdash-work-row"').slice(1).map(row => row.match(/<h3><a [^>]*>([^<]+)/)[1]);
+  const dashboard = render(0);
+  const first = ['Past', 'Today', 'Urgent', 'Tomorrow', 'Later00'];
+  assert.deepEqual(titles(dashboard), first);
+  assert.match(dashboard, /Submitted/);
+  assert.match(dashboard, /In progress/);
+  assert.match(dashboard, /Ready to start/);
+  assert.match(dashboard, /Task due today/);
+  const all = [1,2,3,4].flatMap(page => titles(render(page)));
+  assert.deepEqual(all.slice(0, 5), first);
+  assert.equal(all.length, 76);
+  assert.equal(new Set(all).size, 76);
+  assert.equal(all.at(-1), 'Unrelated task');
+});
+
+test('upcoming dates distinguish starts from expirations, with expiration winning a tie', () => {
+  const html = renderToStaticMarkup(React.createElement(CombinedDashboard, {
+    ...props, tasks: [], fullQueue: false, complianceItems: [
+      item('Start work', { start_working_on: '2026-12-02', expiration_date: '2027-06-19' }),
+      item('Renew', { start_working_on: '2026-12-02', expiration_date: '2026-12-02' })
+    ]
+  }));
+  assert.match(html, /Start tomorrow/);
+  assert.match(html, /Expires tomorrow/);
+  assert.doesNotMatch(html, /Due tomorrow/);
 });

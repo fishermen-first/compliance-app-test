@@ -206,19 +206,20 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
   const canCreateItems = canCreateComplianceItems(membership.role);
   const owners = ownerCodes.map((owner) => owner.code).sort();
   const vessels = Array.from(new Set(allItems.map(itemVessel))).sort();
-  const sort = sortKeys.has(searchParams?.sort as SortKey) ? searchParams?.sort as SortKey : 'status';
+  const card = searchParams?.card;
+  const deadlineFilter = card === 'overdue' || card === 'today' || card === 'due';
+  const sort = sortKeys.has(searchParams?.sort as SortKey) ? searchParams?.sort as SortKey : deadlineFilter ? 'expiration' : 'status';
   const dir = searchParams?.dir === 'desc' ? 'desc' : 'asc';
   const chosen = selectedColumns(searchParams?.columns);
   const personalColumns = chosen.filter(column => column !== 'owner');
   const visibleColumns: ColumnKey[] = mine ? (personalColumns.length ? personalColumns : ['item']) : chosen;
   const q = (searchParams?.q ?? '').trim().toLowerCase();
-  const card = searchParams?.card;
   const everyone = searchParams?.scope === 'all' && ['owner', 'office_admin'].includes(membership.role);
   let records = allItems;
-  if (card === 'overdue' || card === 'due') {
+  if (deadlineFilter) {
     const scoped = everyone ? allItems : allItems.filter((item) => itemHasAnyOwnerCode(item, mappedCodes));
     const summary = summarizeAttention(scoped, [], today);
-    records = card === 'overdue' ? summary.overdueCompliance : summary.dueSoonCompliance;
+    records = summary.deadlines[card];
   }
 
   const filteredItems = sortItems(records.filter((item) => {
@@ -272,7 +273,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
 
         {isUser && <RecordScope mine={mine} personalHref={switchScope()} allHref={switchScope('all')} />}
         {mine && !mappedCodes.length && <AssignmentNotice />}
-        {records !== allItems && <p>{card === 'due' ? 'Due soon' : 'Overdue compliance'} · {everyone ? 'Everyone' : 'Mine'} · Includes snoozed records. <Link href={itemsHref(searchParams, { card: undefined, scope: undefined, page: undefined })}>Clear dashboard filter</Link></p>}
+        {records !== allItems && <p>{card === 'due' ? 'Expires in 1–30 days' : card === 'today' ? 'Expires today' : 'Overdue compliance'} · {everyone ? 'Everyone' : 'Mine'} · Includes snoozed records. <Link href={itemsHref(searchParams, { card: undefined, scope: undefined, page: undefined })}>Clear dashboard filter</Link></p>}
         <nav className="work-scope" aria-label="Record view">
           <Link aria-current={view !== 'archived' ? 'page' : undefined} className={view !== 'archived' ? 'active' : ''} href={itemsHref(searchParams, { card: undefined, scope: undefined, view: undefined, page: undefined })}>Current records</Link>
           <Link href={isUser && !mine ? '/completed?collection=all' : '/completed'}>Completion history</Link>
