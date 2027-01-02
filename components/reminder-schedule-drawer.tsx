@@ -71,9 +71,9 @@ type ScheduleState = {
 type AddMode = 'specific' | 'deadline' | 'recurring';
 
 function addDays(value: string, days: number) {
-  const date = new Date(`${value}T00:00:00`);
+  const date = new Date(`${value}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return null;
-  date.setDate(date.getDate() + days);
+  date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
 
@@ -140,18 +140,18 @@ function buildSchedule(
     });
   }
 
-  if (state.repeatActive && item.startWorkingOn && item.expirationDate && state.repeatEveryDays > 0) {
-    let current = addDays(item.startWorkingOn, state.repeatEveryDays);
-    let guard = 0;
-    while (current && current <= item.expirationDate && guard < 60) {
-      out.push({
-        iso: current,
-        title: 'Recurring nudge',
-        sub: `Every ${state.repeatEveryDays} days while the item remains open`,
+  if (state.repeatActive && item.startWorkingOn && state.repeatEveryDays > 0) {
+    const elapsed = (Date.parse(today) - Date.parse(item.startWorkingOn)) / 86400000;
+    const interval = state.repeatEveryDays;
+    const offset = Math.max(0, Math.ceil(elapsed / interval)) * interval;
+    for (let i = 0; i < 3; i++) {
+      const iso = addDays(item.startWorkingOn, offset + i * interval);
+      if (iso) out.push({
+        iso,
+        title: 'Recurring reminder',
+        sub: `Every ${interval} days until submission or closure`,
         kind: 'recurring'
       });
-      current = addDays(current, state.repeatEveryDays);
-      guard += 1;
     }
   }
 
@@ -183,16 +183,16 @@ function buildSchedule(
 
 function initialSchedule(reminderRules: ReminderRule[], audience: 'owner' | 'external' = 'owner'): ScheduleState {
   const rules = reminderRules.filter((rule) => (rule.audience ?? 'owner') === audience);
-  const defaultActive = audience === 'owner';
   const startRule = rules.find((rule) => rule.trigger_type === 'on_start_date');
   const deadlineRules = rules.filter((rule) => rule.trigger_type === 'days_before_expiration');
   const repeatRule = rules.find((rule) => rule.trigger_type === 'repeat_after_start');
-  const storedLeadTimes = uniqueNumbers(deadlineRules.map((rule) => rule.days_before));
+  const enabled = deadlineRules.filter(rule => rule.active);
+  const storedLeadTimes = uniqueNumbers((enabled.length ? enabled : deadlineRules).map(rule => rule.days_before));
   const fallbackLeadTimes = audience === 'owner' && deadlineRules.length === 0 ? [14] : [];
 
   return {
-    startActive: startRule?.active ?? defaultActive,
-    expirationActive: deadlineRules.length === 0 ? defaultActive : deadlineRules.some((rule) => rule.active),
+    startActive: startRule?.active ?? false,
+    expirationActive: enabled.length > 0,
     leadTimes: storedLeadTimes.length ? storedLeadTimes : fallbackLeadTimes,
     repeatActive: repeatRule?.active ?? false,
     repeatEveryDays: repeatRule?.repeat_every_days && repeatRule.repeat_every_days > 0 ? repeatRule.repeat_every_days : 14,
@@ -227,6 +227,8 @@ type ScheduleProps = {
   itemName: string;
   itemPathPrefix: string;
   itemVesselName: string;
+  primaryAvailable: boolean | null;
+  submitted: boolean;
   ownerCode: string | null;
   startWorkingOn: string | null;
   expirationDate: string | null;
@@ -257,6 +259,8 @@ function ScheduleEditor({
   itemPathPrefix,
   itemVesselName,
   ownerCode,
+  primaryAvailable,
+  submitted,
   startWorkingOn,
   expirationDate,
   instructions,
@@ -304,17 +308,17 @@ function ScheduleEditor({
   const sortedLeadTimes = useMemo(() => [...schedule.leadTimes].sort((a, b) => b - a), [schedule.leadTimes]);
   const sortedExternalLeadTimes = useMemo(() => [...externalSchedule.leadTimes].sort((a, b) => b - a), [externalSchedule.leadTimes]);
   const scheduleRows = useMemo(
-    () => buildSchedule(schedule, { startWorkingOn, expirationDate }, today),
-    [expirationDate, schedule, startWorkingOn, today]
+    () => buildSchedule(submitted ? { ...schedule, repeatActive: false } : schedule, { startWorkingOn, expirationDate }, today),
+    [expirationDate, schedule, startWorkingOn, today, submitted]
   );
   const externalScheduleRows = useMemo(
-    () => buildSchedule(externalSchedule, { startWorkingOn, expirationDate }, today),
-    [expirationDate, externalSchedule, startWorkingOn, today]
+    () => buildSchedule(submitted ? { ...externalSchedule, repeatActive: false } : externalSchedule, { startWorkingOn, expirationDate }, today),
+    [expirationDate, externalSchedule, startWorkingOn, today, submitted]
   );
   const allScheduleRows = useMemo(() => [...scheduleRows, ...externalScheduleRows].sort((a, b) => a.iso.localeCompare(b.iso)), [externalScheduleRows, scheduleRows]);
   const nextReminder = allScheduleRows.find((entry) => !entry.past);
-  const futureReminderCount = allScheduleRows.filter((entry) => !entry.past).length;
-  const ownerLabel = ownerCode ? `Owner ${ownerCode}` : 'mapped owner';
+  const futureReminderCount = new Set(allScheduleRows.filter(entry => !entry.past).map(entry => entry.iso)).size;
+  const ownerLabel = primaryAvailable ? `Owner ${ownerCode}` : primaryAvailable === null ? 'Owner unverified' : 'No mapped owner email';
   const recipientSummary = recipients.length ? `${ownerLabel} + ${recipients.length} external` : ownerLabel;
   const editingKind = editingLeadTime !== null ? 'deadline' : editingOneOffDate ? 'manual' : null;
   const editingLabel = editingKind === 'deadline' ? 'Deadline reminder' : editingKind === 'manual' ? 'Manual reminder' : '';
@@ -336,10 +340,10 @@ function ScheduleEditor({
       repeatEveryDays: ownerRecurringDaysPreview
     };
 
-    return buildSchedule(previewSchedule, { startWorkingOn, expirationDate }, today)
+    return submitted ? [] : buildSchedule(previewSchedule, { startWorkingOn, expirationDate }, today)
       .filter((entry) => entry.kind === 'recurring' && !entry.past)
       .slice(0, 3);
-  }, [expirationDate, ownerRecurringDaysPreview, ownerRecurringDraftDays, schedule, startWorkingOn, today]);
+  }, [expirationDate, ownerRecurringDaysPreview, ownerRecurringDraftDays, schedule, startWorkingOn, today, submitted]);
   const externalRecurringPreviewRows = useMemo(() => {
     const previewSchedule = {
       ...externalSchedule,
@@ -347,10 +351,10 @@ function ScheduleEditor({
       repeatEveryDays: externalRecurringDaysPreview
     };
 
-    return buildSchedule(previewSchedule, { startWorkingOn, expirationDate }, today)
+    return submitted ? [] : buildSchedule(previewSchedule, { startWorkingOn, expirationDate }, today)
       .filter((entry) => entry.kind === 'recurring' && !entry.past)
       .slice(0, 3);
-  }, [expirationDate, externalRecurringDaysPreview, externalRecurringDraftDays, externalSchedule, startWorkingOn, today]);
+  }, [expirationDate, externalRecurringDaysPreview, externalRecurringDraftDays, externalSchedule, startWorkingOn, today, submitted]);
 
   const resetAddEdits = () => {
     setEditingOneOffDate(null);
@@ -640,7 +644,7 @@ function ScheduleEditor({
               <div>
                 <span className="eyebrow">Reminder schedule</span>
                 <strong>{itemName}</strong>
-                <p>{ownerLabel} gets the default reminders. Vessel copies receive informational emails.</p>
+                <p>Only the mapped primary owner gets owner reminders. External rules also include their selected recipients.</p>
               </div>
               <button className="drawer-icon-button" type="button" aria-label="Close reminder schedule" disabled={saving} onClick={close}>
                 <X aria-hidden="true" />
@@ -679,12 +683,12 @@ function ScheduleEditor({
               <div className="body reminder-schedule-body">
                 <div className="schedule-summary-grid">
                   <div>
-                    <span>Next email</span>
+                    <span>Next rule date</span>
                     <strong>{nextReminder ? shortDate(nextReminder.iso) : 'None'}</strong>
                   </div>
                   <div>
-                    <span>Future reminders</span>
-                    <strong>{futureReminderCount} scheduled</strong>
+                    <span>Preview dates</span>
+                    <strong>{futureReminderCount} shown</strong>
                   </div>
                   <div>
                     <span>Recipients</span>
@@ -696,7 +700,7 @@ function ScheduleEditor({
                   <div className="schedule-section-head">
                     <div>
                       <h4>Scheduled reminders</h4>
-                      <p>Every future email that will go out for this item.</p>
+                      <p>Owner rules only. Repeats show the next three dates and pause after submission. Other reminders continue. Matching dates produce one email per recipient.</p>
                     </div>
                     {nextReminder ? <span className="schedule-tag is-next">Next up</span> : null}
                   </div>
@@ -704,7 +708,7 @@ function ScheduleEditor({
                   {scheduleRows.length === 0 ? (
                     <div className="send-preview-empty">
                       <CalendarPlus aria-hidden="true" />
-                      <span>No reminders are on, so nobody will be emailed for this item.</span>
+                      <span>No owner dates to show. Check the dates and active rules.</span>
                     </div>
                   ) : (
                     <div className="scheduled-reminder-list">
@@ -722,7 +726,6 @@ function ScheduleEditor({
                               <div className="schedule-chip-row">
                                 <ScheduleTag entry={entry} />
                                 <span className="schedule-tag is-owner">{ownerLabel}</span>
-                                {recipients.length ? <span className="schedule-tag is-copy">{recipients.length} vessel {recipients.length === 1 ? 'copy' : 'copies'}</span> : null}
                               </div>
                             </div>
                             <div className="scheduled-reminder-actions">
@@ -870,7 +873,7 @@ function ScheduleEditor({
                         <strong>Recurring nudge</strong>
                         <p>
                           {schedule.repeatActive
-                            ? `Repeats every ${ownerRecurringDaysPreview} days while the item is open.`
+                            ? `Repeats every ${ownerRecurringDaysPreview} days until submission or closure.`
                             : ownerRecurringDraftDays
                               ? `Will repeat every ${ownerRecurringDraftDays} days when turned on.`
                               : 'Enter the number of days between recurring nudges.'}
@@ -878,7 +881,7 @@ function ScheduleEditor({
                         <div className="schedule-chip-row">
                           {recurringPreviewRows.length ? recurringPreviewRows.map((entry) => (
                             <span className={`schedule-tag is-${entry.status}`} key={entry.iso}>{shortDate(entry.iso)}</span>
-                          )) : <span className="schedule-tag is-scheduled">No future nudges</span>}
+                          )) : <span className="schedule-tag is-scheduled">{submitted ? 'Paused after submission' : 'No future nudges'}</span>}
                         </div>
                         <div className="schedule-inline-add">
                           <input
@@ -981,7 +984,7 @@ function ScheduleEditor({
                         <strong>External recurring nudge</strong>
                         <p>
                           {externalSchedule.repeatActive
-                            ? `Repeats every ${externalRecurringDaysPreview} days while the item is open.`
+                            ? `Repeats every ${externalRecurringDaysPreview} days until submission or closure.`
                             : externalRecurringDraftDays
                               ? `Will repeat every ${externalRecurringDraftDays} days when turned on.`
                               : 'Enter the number of days between recurring nudges.'}
@@ -989,7 +992,7 @@ function ScheduleEditor({
                         <div className="schedule-chip-row">
                           {externalRecurringPreviewRows.length ? externalRecurringPreviewRows.map((entry) => (
                             <span className={`schedule-tag is-${entry.status}`} key={entry.iso}>{shortDate(entry.iso)}</span>
-                          )) : <span className="schedule-tag is-scheduled">No future nudges</span>}
+                          )) : <span className="schedule-tag is-scheduled">{submitted ? 'Paused after submission' : 'No future nudges'}</span>}
                         </div>
                         <div className="schedule-inline-add">
                           <input
@@ -1054,7 +1057,7 @@ function ScheduleEditor({
                     <div className="schedule-recipient-row">
                       <div>
                         <strong>{ownerLabel}</strong>
-                        <span>Owner receives owner reminders and copies of external reminders</span>
+                        <span>Mapped owners also receive a copy of external reminders</span>
                       </div>
                       <span className="schedule-tag is-owner">Owner</span>
                     </div>
@@ -1132,7 +1135,7 @@ function ScheduleEditor({
               </div>
 
               <div className="drawer-foot reminder-schedule-foot">
-                <span>{futureReminderCount} future {futureReminderCount === 1 ? 'reminder' : 'reminders'} scheduled. Owner and external deadline/recurring rules carry forward.</span>
+                <span>{futureReminderCount} upcoming rule dates shown. Owner and external deadline/recurring rules carry forward.</span>
                 <div>
                   <button className="schedule-cancel-button" type="button" onClick={close}>Cancel</button>
                   <button className="schedule-save-button" type="submit">Save schedule</button>

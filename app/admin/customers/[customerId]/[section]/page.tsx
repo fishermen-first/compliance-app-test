@@ -376,6 +376,19 @@ function Diagnostics({ workspace }: { workspace: AdminCustomerWorkspace }) {
         }
       />
       <section className="cd-body">
+        {diagnostics.missingPrimary.length > 0 && (
+          <section className="cd-panel">
+            <div className="cd-panel-head"><h2>Missing primary reminder email</h2><span className="cd-chip">{diagnostics.missingPrimary.length}</span></div>
+            <p>These open records have no mapped primary email. Separately configured external copies may still send.</p>
+            {diagnostics.missingPrimary.map(item => (
+              <div className="cd-row diag-row" key={item.id}>
+                <Link href={`/admin/companies/${customer.id}/items/${item.id}`}>{item.item_name}</Link>
+                <span>{item.owner_current || 'Unassigned'}</span>
+                <span>{item.expiration_date ? 'Expires ' + item.expiration_date : 'No expiration date'}</span>
+              </div>
+            ))}
+          </section>
+        )}
         <div className="cd-metric-grid">
           <Metric label="Failed reminders" value={diagnostics.failedReminderCount} detail="From latest reminder log rows" />
           <Metric label="Pending invites" value={diagnostics.pendingInviteCount} detail={`${diagnostics.expiredInviteCount} expired`} />

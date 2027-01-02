@@ -35,6 +35,8 @@ type OwnerCodeRow = {
 };
 
 type ItemRow = {
+  archived_at: string | null;
+  awaiting_schedule: boolean;
   id: string;
   vessel_id: string | null;
   owner_current: string | null;
@@ -155,6 +157,7 @@ export type AdminCustomerWorkspace = {
   diagnostics: {
     reminderLogs: ReminderLogRow[];
     inviteFailures: InviteFailureRow[];
+    missingPrimary: Array<Pick<ItemRow, 'id' | 'item_name' | 'expiration_date' | 'owner_current'>>;
     failedReminderCount: number;
     pendingInviteCount: number;
     expiredInviteCount: number;
@@ -250,7 +253,7 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
     getCustomerUsers(customerId),
     admin
       .from('compliance_items')
-      .select('id, vessel_id, owner_current, compliance_item_owner_codes(owner_code), item_name, period_label, status, recurrence_unit, start_working_on, expiration_date, source_sheet, source_row_number, updated_at')
+      .select('id, archived_at, awaiting_schedule, vessel_id, owner_current, compliance_item_owner_codes(owner_code), item_name, period_label, status, recurrence_unit, start_working_on, expiration_date, source_sheet, source_row_number, updated_at')
       .eq('company_id', customerId)
       .order('source_row_number', { ascending: true, nullsFirst: false }),
     admin
@@ -344,6 +347,10 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
     };
   });
 
+  const mappedCodes = new Set(ownerCodes.filter(owner => owner.user_id && relation(owner.profiles)?.email?.trim()).map(owner => owner.code));
+  const missingPrimary = items.filter(item => !item.archived_at && !item.awaiting_schedule &&
+    !['complete', 'discontinued'].includes(item.status) && !mappedCodes.has(item.owner_current ?? ''))
+    .sort((a,b) => (a.expiration_date ?? '9999').localeCompare(b.expiration_date ?? '9999'));
   const reminderLogs = (reminderLogsResult.data ?? []) as ReminderLogRow[];
   const auditRows = (auditResult.data ?? []) as AuditRow[];
   const inviteFailures = ((inviteAuditResult.data ?? []) as AuditRow[]).flatMap(inviteFailuresFromAudit);
@@ -377,6 +384,7 @@ export async function getAdminCustomerWorkspace(customerId: string): Promise<Adm
     users,
     diagnostics: {
       reminderLogs,
+      missingPrimary,
       inviteFailures,
       failedReminderCount: reminderLogs.filter((log) => log.status === 'failed').length,
       pendingInviteCount: users.filter((user) => user.status === 'pending').length,

@@ -389,3 +389,12 @@
     text-align: center;
   }
 }
+
+.reminder-warning, .new-item-schedule-preview[data-warning="true"] {
+  background: var(--amber-soft);
+  color: #654609;
+  padding: 12px 16px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.new-item-schedule-preview[data-warning="true"] :is(h3, p) { color: inherit; }

@@ -1,3 +1,4 @@
+import { primaryReminderAvailable } from '@/lib/reminder-recipient';
 import Link from 'next/link';
 import { workspaceToday } from '@/lib/compliance';
 import { notFound, redirect } from 'next/navigation';
@@ -107,6 +108,7 @@ export default async function AdminItemDetailPage({ params, searchParams }: Admi
         </header>
 
         <ComplianceItemDetail
+          primaryAvailable={await primaryReminderAvailable(companyId, rawItem.owner_current)}
           workspaceDate={workspaceToday(company.timezone || 'America/Los_Angeles')}
           item={mapComplianceItem(rawItem)}
           history={(history ?? []) as any}

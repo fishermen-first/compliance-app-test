@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createComplianceItem } from '@/app/actions/items';
 import { NewItemNotesDisclosure, NewItemSchedulePreview, RefreshChoices } from '@/components/new-item-form-client';
-import { frequencyLabelOptions } from '@/lib/compliance';
+import { workspaceToday, frequencyLabelOptions } from '@/lib/compliance';
 import { canCreateComplianceItems } from '@/lib/roles';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -135,7 +135,7 @@ export default async function NewItemPage() {
   if (!membership || !canCreateComplianceItems(membership.role)) redirect('/');
 
   const admin = createAdminClient();
-  const [{ data: vessels }, { data: agencies }, { data: ownerCodes }, { data: memberships }, { data: invitations }] = await Promise.all([
+  const [{ data: vessels }, { data: agencies }, { data: ownerCodes }, { data: memberships }, { data: invitations }, { data: company }] = await Promise.all([
     supabase
       .from('vessels')
       .select('id, name')
@@ -161,7 +161,8 @@ export default async function NewItemPage() {
       .from('company_invitations')
       .select('email, display_name, accepted_at')
       .eq('company_id', membership.company_id)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: true }),
+    supabase.from('companies').select('timezone').eq('id', membership.company_id).single()
   ]);
 
   const owners = ownerOptions(
@@ -264,9 +265,13 @@ export default async function NewItemPage() {
                 <span className="new-item-label">Start working on</span>
                 <input name="startWorkingOn" type="date" />
               </label>
-              <NewItemSchedulePreview formId={newItemFormId} />
-              <p className="new-item-schedule-note">Default reminders run 14, 7 and 3 days before expiration. Adjust recipients and timing after saving.</p>
+              <p className="new-item-schedule-note">Default reminders use the start date and 14 days before expiration. Adjust the schedule after saving.</p>
             </details>
+            <NewItemSchedulePreview
+              formId={newItemFormId}
+              today={workspaceToday(company?.timezone || 'America/Los_Angeles')}
+              mappedCodes={((ownerCodes ?? []) as OwnerCodeRow[]).filter(owner => owner.user_id && relation(owner.profiles)?.email?.trim()).map(owner => owner.code)}
+            />
           </section>
 
           <NewItemNotesDisclosure>

@@ -1,3 +1,4 @@
+import { primaryReminderAvailable } from '@/lib/reminder-recipient';
 import { AddTask } from '@/components/add-task';
 import { recordOrigin } from '@/lib/record-navigation';
 import { notFound } from 'next/navigation';
@@ -90,6 +91,7 @@ export default async function ItemDetailPage({ params, searchParams }: ItemDetai
       />
       <main className="workspace list-workspace item-detail-page">
         <ComplianceItemDetail
+          primaryAvailable={await primaryReminderAvailable(membership.company_id, item.owner_current)}
           personal={membership.role === 'office_user'}
           workspaceDate={workspaceToday(company?.timezone || 'America/Los_Angeles')}
           item={item}

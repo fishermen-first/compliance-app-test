@@ -13,6 +13,7 @@ export type ReminderEmailContext = {
   ownerName: string;
   ownerEmail: string | null;
   appBaseUrl: string;
+  today: string;
 };
 
 function reminderUrl(appBaseUrl: string, itemId: string) {
@@ -38,9 +39,14 @@ export function buildReminderEmail(reminder: ReminderEmailReminder, context: Rem
   const vessel = reminder.vessel_name ?? 'Company-wide';
   const officeContact = context.ownerEmail ? `${context.ownerName} <${context.ownerEmail}>` : context.ownerName;
   const itemUrl = reminderUrl(context.appBaseUrl, reminder.item_id);
-  const subject = `Reminder \u2014 ${reminder.item_name} due ${dueDate} \u00b7 ${vessel}`;
+  const days = reminder.expiration_date ? Math.round((Date.parse(reminder.expiration_date) - Date.parse(context.today)) / 86400000) : null;
+  const heading = days === null ? 'Compliance reminder'
+    : days === 0 ? 'Due today'
+    : days < 0 ? `${-days} day${days === -1 ? '' : 's'} overdue`
+    : `Due in ${days} day${days === 1 ? '' : 's'}`;
+  const subject = `${heading} · ${reminder.item_name} · ${vessel}`;
   const body = [
-    'This item is coming due soon',
+    heading,
     `Item: ${reminder.item_name}`,
     `Vessel: ${vessel}`,
     `Due date: ${dueDate}`,
@@ -62,7 +68,7 @@ export function buildReminderEmail(reminder: ReminderEmailReminder, context: Rem
       <div style="max-width:640px;margin:0 auto;padding:28px 18px;">
         <div style="background:#142d3d;color:#f3f1e8;border-radius:14px 14px 0 0;padding:22px 24px;">
           <div style="font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#aebfc0;">FF Compliance</div>
-          <h1 style="margin:8px 0 0;font-size:24px;line-height:1.15;">This item is coming due soon</h1>
+          <h1 style="margin:8px 0 0;font-size:24px;line-height:1.15;">${escapeHtml(heading)}</h1>
         </div>
         <div style="background:#fffefa;border:1px solid #e1e0d6;border-top:0;border-radius:0 0 14px 14px;padding:22px 24px;">
           <table role="presentation" style="width:100%;border-collapse:collapse;">

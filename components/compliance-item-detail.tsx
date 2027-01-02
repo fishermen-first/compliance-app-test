@@ -102,9 +102,9 @@ function ruleFor(rules: ReminderRule[], triggerType: string, audience = 'owner')
 }
 
 function addDays(value: string, days: number) {
-  const date = new Date(`${value}T00:00:00`);
+  const date = new Date(`${value}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return null;
-  date.setDate(date.getDate() + days);
+  date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
 
@@ -196,6 +196,7 @@ export function ComplianceItemDetail({
   recipients,
   reminderLogs,
   vessels,
+  primaryAvailable,
   ownerOptions = [],
   agencyOptions = [],
   referenceContacts = [],
@@ -221,6 +222,7 @@ export function ComplianceItemDetail({
   recipients: ReminderRecipient[];
   reminderLogs: ReminderLog[];
   vessels: VesselOption[];
+  primaryAvailable: boolean | null;
   ownerOptions?: OwnerOption[];
   agencyOptions?: AgencyOption[];
   referenceContacts?: ReferenceContactOption[];
@@ -265,7 +267,12 @@ export function ComplianceItemDetail({
   const externalRecipients = recipients.filter((recipient) => ['additional', 'external', 'group'].includes(recipient.recipient_type));
   const activeExternalRules = externalReminderRules.filter((rule) => rule.active);
   const latestReminder = reminderLogs[0];
-  const nextReminder = nextExpectedReminder(item, reminderRules, workspaceDate);
+  const open = !item.archived_at && !item.awaiting_schedule && !['complete', 'discontinued'].includes(item.status);
+  const hasExternal = externalRecipients.some(recipient => recipient.recipient_type === 'group'
+    ? referenceContactGroups.some(group => group.id === recipient.contact_group_id && group.members.some(member => member.email.trim()))
+    : Boolean(recipient.recipient_email?.trim()));
+  const eligibleRules = primaryAvailable ? reminderRules : hasExternal ? activeExternalRules : [];
+  const nextReminder = open ? nextExpectedReminder(item, eligibleRules, workspaceDate) : null;
   const currentStep = workflowIndex(item, workspaceDate);
   const statusFormId = `status-${item.id}`;
   const availableOwnerOptions = ownerOptionsWithCurrent(ownerOptions, item);
@@ -286,6 +293,11 @@ export function ComplianceItemDetail({
 
   return (
     <section className={`detail-panel item-redesign${personal ? ' personal-detail' : ''}`}>
+      {open && !primaryAvailable && <p className="reminder-warning">
+        {primaryAvailable === null ? 'Could not verify the primary reminder recipient.' :
+          (item.owner_current || 'Unassigned owner') + ' has no mapped email. ' +
+          (hasExternal && activeExternalRules.length ? 'Only eligible external copies can be sent.' : 'No reminder recipient is available.')}
+      </p>}
       <div className="item-hero">
         <div>
           <Link className="secondary-link" href={backHref}>{backLabel}</Link>
@@ -440,13 +452,15 @@ export function ComplianceItemDetail({
           <details className="detail-card owner-fold">
             <summary>Reminders</summary>
             <ul className="reminder-card-list">
+              <li><strong>Primary recipient</strong><span>{primaryAvailable ? assignedToLabel : primaryAvailable === null ? 'Unverified' : 'No mapped email'}</span></li>
+              <li><strong>Repeating reminders</strong><span>{repeatRule?.active ? item.status === 'submitted' ? 'Paused after submission' : 'Every ' + repeatRule.repeat_every_days + ' days' : 'Off'}</span></li>
               <li><strong>Start-working reminder</strong><span className="send-pill">{startRule?.active ? 'Active' : 'Off'}</span></li>
               <li><strong>Before-expiration reminder</strong><span>{activeExpirationLeadTimes.length ? `${joinLeadTimes(activeExpirationLeadTimes)} days before` : 'Off'}</span></li>
               <li><strong>One-off dates</strong><span>{oneOffDates.length ? oneOffDates.map((date) => formatDate(date)).join(', ') : 'None'}</span></li>
               <li><strong>External-copy recipients</strong><span>{externalRecipients.length}</span></li>
               <li><strong>External reminder rules</strong><span>{activeExternalRules.length ? 'Active' : 'Off'}</span></li>
-              <li><strong>Next scheduled</strong><span>{nextReminder ? formatDate(nextReminder) : 'None'}</span></li>
-              <li><strong>Latest send</strong><span>{latestReminder ? `${statusOptionLabel(latestReminder.status)} - ${formatTimestamp(latestReminder.sent_at ?? latestReminder.scheduled_for)}` : 'None logged'}</span></li>
+              <li><strong>Next reminder date</strong><span>{nextReminder ? formatDate(nextReminder) : 'None'}</span></li>
+              <li><strong>Latest log entry</strong><span>{latestReminder ? `${statusOptionLabel(latestReminder.status)} - ${formatTimestamp(latestReminder.sent_at ?? latestReminder.scheduled_for)}` : 'None logged'}</span></li>
             </ul>
             <p className="carry-note">Start, deadline, recurring rules, external recipients, and standing instructions carry forward. One-off reminder dates stay with this cycle.</p>
             {canManageReminders ? (
@@ -455,6 +469,8 @@ export function ComplianceItemDetail({
                 itemName={item.item_name}
                 itemPathPrefix={itemPathPrefix}
                 itemVesselName={itemVessel(item)}
+                primaryAvailable={primaryAvailable}
+                submitted={item.status === 'submitted'}
                 ownerCode={item.owner_current ?? ''}
                 startWorkingOn={item.start_working_on}
                 expirationDate={item.expiration_date}

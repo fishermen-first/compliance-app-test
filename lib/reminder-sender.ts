@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 import { Resend } from 'resend';
+import { workspaceToday } from '@/lib/compliance';
 import { env } from '@/lib/env';
 import { buildReminderEmail } from '@/lib/reminder-email';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -35,28 +36,16 @@ function relation<T>(value: T | T[] | null | undefined) {
 }
 
 async function reminderContext(admin: ReturnType<typeof createAdminClient>, reminder: ClaimedReminder): Promise<ReminderContext> {
-  const [{ data: additionalRecipient }, { data: ownerCode }] = await Promise.all([
-    admin
-      .from('compliance_item_notification_recipients')
-      .select('recipient_type')
-      .eq('item_id', reminder.item_id)
-      .eq('recipient_email', reminder.recipient_email)
-      .maybeSingle(),
-    reminder.owner_current
-      ? admin
-          .from('company_owner_codes')
-          .select('display_name, profiles(full_name, email)')
-          .eq('company_id', reminder.company_id)
-          .eq('code', reminder.owner_current)
-          .maybeSingle()
-      : Promise.resolve({ data: null })
-  ]);
-
+  const { data: ownerCode, error } = await admin.from('company_owner_codes')
+    .select('display_name, profiles!company_owner_codes_user_id_fkey(full_name, email)')
+    .eq('company_id', reminder.company_id)
+    .eq('code', reminder.owner_current ?? '').maybeSingle();
+  if (error) throw new Error(error.message);
   const profile = relation((ownerCode as any)?.profiles);
   const ownerName = (ownerCode as any)?.display_name ?? profile?.full_name ?? reminder.owner_current ?? 'Office';
 
   return {
-    recipientKind: ['additional', 'external'].includes(additionalRecipient?.recipient_type ?? '') ? 'external' : 'office',
+    recipientKind: reminder.owner_current && profile?.email?.trim().toLowerCase() === reminder.recipient_email ? 'office' : 'external',
     ownerName,
     ownerEmail: profile?.email ?? null
   };
@@ -73,11 +62,27 @@ async function finishUnsent(admin: Admin, id: string, status: 'failed' | 'skippe
   return status;
 }
 
-async function deliver(admin: Admin, resend: Resend, reminder: ClaimedReminder): Promise<Outcome> {
+async function externalRecipientActive(admin: Admin, reminder: ClaimedReminder) {
+  const { data, error } = await admin.from('compliance_item_notification_recipients')
+    .select('recipient_type, recipient_email, contact_group_id')
+    .eq('company_id', reminder.company_id).eq('item_id', reminder.item_id);
+  if (error) throw new Error(error.message);
+  for (const row of data ?? []) {
+    if (['additional', 'external'].includes(row.recipient_type) && row.recipient_email.trim().toLowerCase() === reminder.recipient_email) return true;
+    if (row.recipient_type !== 'group' || !row.contact_group_id) continue;
+    const members = await admin.from('contact_group_members').select('email')
+      .eq('company_id', reminder.company_id).eq('group_id', row.contact_group_id);
+    if (members.error) throw new Error(members.error.message);
+    if (members.data?.some(member => member.email.trim().toLowerCase() === reminder.recipient_email)) return true;
+  }
+  return false;
+}
+
+async function deliver(admin: Admin, resend: Resend, reminder: ClaimedReminder, timezone: string): Promise<Outcome> {
   // Multiple rules may land on the same date. The scheduler normalizes recipient
   // addresses and uses a single scheduled time per workspace day.
   const { data: siblings, error } = await admin.from('reminder_send_log')
-    .select('id, status, sent_at, provider_message_id, body')
+    .select('id, status, sent_at, provider_message_id, body, reminder_rule_id')
     .eq('company_id', reminder.company_id).eq('item_id', reminder.item_id)
     .eq('recipient_email', reminder.recipient_email).eq('scheduled_for', reminder.scheduled_for)
     .order('created_at').order('id');
@@ -87,21 +92,44 @@ async function deliver(admin: Admin, resend: Resend, reminder: ClaimedReminder):
   if (row.body || row.provider_message_id) {
     return finishUnsent(admin, row.id, 'failed', 'Prior delivery uncertain. Verify with provider before resending.');
   }
-  if (siblings?.some(entry => entry.sent_at || entry.status === 'sent' || entry.provider_message_id)
-      || siblings?.find(entry => entry.status !== 'skipped')?.id !== row.id) {
-    return finishUnsent(admin, row.id, 'skipped', 'Duplicate reminder for this record, recipient and time');
-  }
-
-  const context = await reminderContext(admin, reminder);
-  const { data: item, error: itemError } = await admin.from('compliance_items')
-    .select('archived_at, awaiting_schedule, status').eq('company_id', reminder.company_id)
-    .eq('id', reminder.item_id).single();
-  if (itemError) throw new Error(itemError.message);
+  const [current, rules] = await Promise.all([
+    admin.from('compliance_items').select('archived_at, awaiting_schedule, status, owner_current, start_working_on, expiration_date')
+      .eq('company_id', reminder.company_id).eq('id', reminder.item_id).single(),
+    admin.from('compliance_item_reminder_rules').select('id, active, audience, trigger_type, days_before, repeat_every_days, send_on')
+      .eq('company_id', reminder.company_id).eq('item_id', reminder.item_id).eq('active', true)
+  ]);
+  if (current.error || rules.error) throw new Error('Could not verify reminder eligibility');
+  const item = current.data;
   if (item.archived_at || item.awaiting_schedule || ['complete', 'discontinued'].includes(item.status)) {
     return finishUnsent(admin, row.id, 'skipped', 'Record is no longer active');
   }
+  const latest = { ...reminder, ...item };
+  const context = await reminderContext(admin, latest);
+  const scheduled = workspaceToday(timezone, new Date(reminder.scheduled_for));
+  const external = context.recipientKind === 'external';
+  const allowed = !external || await externalRecipientActive(admin, reminder);
+  const eligible = new Set(rules.data.filter(rule => {
+    if (!allowed || !['owner', 'external'].includes(rule.audience) || (external && rule.audience !== 'external')) return false;
+    switch (rule.trigger_type) {
+      case 'on_start_date': return item.start_working_on === scheduled;
+      case 'on_specific_date': return rule.send_on === scheduled;
+      case 'days_before_expiration': return item.expiration_date &&
+        Date.parse(item.expiration_date) - Date.parse(scheduled) === (rule.days_before ?? 0) * 86400000;
+      case 'repeat_after_start': return item.status !== 'submitted' && item.start_working_on &&
+        item.start_working_on <= scheduled && rule.repeat_every_days && rule.repeat_every_days > 0 &&
+        (Date.parse(scheduled) - Date.parse(item.start_working_on)) % (rule.repeat_every_days * 86400000) === 0;
+      default: return false;
+    }
+  }).map(rule => rule.id));
+  if (!row.reminder_rule_id || !eligible.has(row.reminder_rule_id)) {
+    return finishUnsent(admin, row.id, 'skipped', 'Rule, date or recipient no longer eligible');
+  }
+  if (siblings?.some(entry => entry.sent_at || entry.status === 'sent' || entry.provider_message_id || entry.body)
+      || siblings?.find(entry => entry.status !== 'skipped' && eligible.has(entry.reminder_rule_id ?? ''))?.id !== row.id) {
+    return finishUnsent(admin, row.id, 'skipped', 'Duplicate reminder for this record, recipient and time');
+  }
 
-  const { subject, body, html } = buildReminderEmail(reminder, { ...context, appBaseUrl: env.appBaseUrl });
+  const { subject, body, html } = buildReminderEmail(latest, { ...context, today: workspaceToday(timezone), appBaseUrl: env.appBaseUrl });
   // The scheduler inserts an empty body. Persist the payload exactly once BEFORE
   // contacting Resend. A crash after this point requires review even after the
   // provider's 24-hour deduplication window expires.
@@ -145,6 +173,9 @@ export async function sendQueuedRemindersForCompany(companyId: string, deadline 
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error('Missing RESEND_API_KEY.');
   const admin = createAdminClient();
+  const company = await admin.from('companies').select('timezone').eq('id', companyId).single();
+  if (company.error) throw new Error(company.error.message);
+  const timezone = company.data.timezone || 'America/Los_Angeles';
   const resend = new Resend(apiKey);
   const totals = { claimedCount: 0, sentCount: 0, failedCount: 0, skippedCount: 0, incomplete: false };
   while (Date.now() < deadline) {
@@ -157,7 +188,7 @@ export async function sendQueuedRemindersForCompany(companyId: string, deadline 
     for (const reminder of reminders) {
       if (Date.now() >= deadline) return { ...totals, incomplete: true };
       try {
-        const outcome = await deliver(admin, resend, reminder);
+        const outcome = await deliver(admin, resend, reminder, timezone);
         if (outcome === 'sent') totals.sentCount++;
         else if (outcome === 'failed') totals.failedCount++;
         else totals.skippedCount++;
