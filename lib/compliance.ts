@@ -23,6 +23,7 @@ export type ComplianceItem = {
   status: ComplianceItemStatus;
   status_notes: string | null;
   instructions: string | null;
+  completion_proof_url?: string | null;
   sharepoint_url: string | null;
   completed_at: string | null;
   discontinued_at: string | null;
@@ -295,4 +296,48 @@ export function inferComplianceArea(agencyType: string | null, itemName: string 
   if (item.includes('drill') || item.includes('safety')) return 'Safety / Drills';
   if (item.includes('permit') || item.includes('license')) return 'Permits & Licenses';
   return 'Other';
+}
+
+function addDays(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function daysBetweenIso(start: string, end: string) {
+  const startDate = new Date(`${start}T00:00:00`);
+  const endDate = new Date(`${end}T00:00:00`);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null;
+  return Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000);
+}
+
+export function nextExpectedReminder(item: ComplianceItem, rules: Array<{
+  active: boolean;
+  trigger_type: string;
+  days_before: number | null;
+  repeat_every_days: number | null;
+  send_on: string | null;
+}>, today: string) {
+  const dates = rules.flatMap((rule) => {
+    if (!rule.active) return [];
+    if (rule.trigger_type === 'on_start_date' && item.start_working_on) return [item.start_working_on];
+    if (rule.trigger_type === 'days_before_expiration' && item.expiration_date) {
+      const date = addDays(item.expiration_date, -(rule.days_before ?? 0));
+      return date ? [date] : [];
+    }
+    if (rule.trigger_type === 'repeat_after_start' && item.start_working_on && rule.repeat_every_days) {
+      if (item.status === 'submitted') return [];
+      const elapsed = daysBetweenIso(item.start_working_on, today);
+      if (elapsed === null) return [];
+      const interval = rule.repeat_every_days;
+      const nextOffset = elapsed <= 0 ? 0 : Math.ceil(elapsed / interval) * interval;
+      const date = addDays(item.start_working_on, nextOffset);
+      return date ? [date] : [];
+    }
+    if (rule.trigger_type === 'on_specific_date' && rule.send_on) return [rule.send_on];
+    return [];
+  });
+
+  return dates.filter((date) => date >= today).sort()[0] ?? null;
 }

@@ -128,6 +128,78 @@ test('migration and authorized workflow run against isolated Postgres', async (t
     const claims=await db.query('select * from claim_due_reminders($1,100)',[ids.company]);
     assert.equal(claims.rows.some(r=>r.item_id===open),true);assert.equal(claims.rows.some(r=>r.item_id===archived),false);assert.equal(claims.rows.some(r=>r.item_id===awaiting),false);
   });
+  await db.exec("alter table reminder_send_log add provider_message_id text; grant select on company_memberships to authenticated;");
+  await db.exec(read('supabase/migrations/20270102071232_workspace_reminders_and_proof.sql'));
+  await t.test('workspace schedule access, imported defaults and existing edits', async () => {
+    await actor(ids.owner);
+    const old = await createItem();
+    await db.query('select create_default_reminder_rules($1)',[old]);
+    await db.exec('set role authenticated');
+    await db.query("insert into workspace_reminder_settings(company_id,lead_days,daily_summary) values ($1,'{14,7,3,0}',true)",[ids.company]);
+    await actor(ids.stranger);
+    assert.equal((await db.query('select * from workspace_reminder_settings')).rows.length,0);
+    await actor(ids.user);
+    assert.equal((await db.query('update workspace_reminder_settings set on_start=false returning *')).rows.length,0);
+    await assert.rejects(db.query('select reserve_workspace_summary($1)',[ids.company]),/permission/);
+    await db.exec('reset role');
+    await actor(ids.owner);
+    const fresh=await createItem();
+    await db.query('select create_default_reminder_rules($1)',[fresh]);
+    const count=async id=>(await db.query('select count(*) n from compliance_item_reminder_rules where item_id=$1',[id])).rows[0].n;
+    assert.equal(await count(old),2);
+    assert.equal(await count(fresh),5);
+    const edited=async ()=>(await db.query('select compliance_item_has_customer_activity($1) as edited',[fresh])).rows[0].edited;
+    assert.equal(await edited(),false);
+    await db.query('update compliance_item_reminder_rules set workspace_default=false where item_id=$1 and days_before=7',[fresh]);
+    assert.equal(await edited(),true);
+  });
+  await t.test('completion proof belongs to one cycle and invalid proof rolls back completion', async () => {
+    const id=await createItem();
+    const finish=async url=>(await db.query("select complete_with_proof($1,current_date,null,true,null,null,'undated',$2) next",[id,url])).rows[0].next;
+    await actor(ids.stranger);
+    await assert.rejects(finish('https://example.test/a'),/permission/);
+    await actor(ids.owner);
+    await assert.rejects(finish('javascript:alert(1)'),/check constraint/);
+    assert.equal((await row(id)).status,'not_started');
+    const next=await finish('https://example.test/a');
+    assert.equal((await row(id)).completion_proof_url,'https://example.test/a');
+    assert.equal((await row(next)).completion_proof_url,null);
+  });
+  await t.test('summary reserves once, collapses coincident rules and excludes outside copies', async () => {
+    await db.exec("update reminder_send_log set status='skipped'; update companies set timezone=case when extract(hour from now() at time zone 'UTC')<8 then 'Etc/GMT+10' else 'UTC' end;");
+    const id=await createItem();
+    await db.query(`update compliance_items set start_working_on=d, expiration_date=d+14 from
+      (select (now() at time zone timezone)::date d from companies where id=$2) x where id=$1`,[id,ids.company]);
+    await db.query('select create_default_reminder_rules($1)',[id]);
+    await db.query('select schedule_due_reminders_for_company($1)',[ids.company]);
+    await db.query("insert into reminder_send_log(company_id,item_id,scheduled_for,recipient_email,body) values ($1,$2,now(),'outside@example.test','')",[ids.company,id]);
+    const reserve=async ()=>(await db.query('select * from reserve_workspace_summary($1,true)',[ids.company])).rows.flatMap(row=>row.entries.map(entry=>({...entry,destination:row.destination})));
+    const rows=await reserve();
+    assert.equal(rows.filter(r=>r.item_id===id).length,1);
+    assert.ok(rows.every(r=>r.destination==='user@example.test'));
+    assert.equal((await reserve()).length,0);
+    assert.equal((await db.query("select count(*) n from reminder_send_log where item_id=$1 and summary_id is not null",[id])).rows[0].n,2);
+  });
+  await t.test('Monday summary is opt-in, skips submitted records and never repeats', async () => {
+    // Freeze the SQL calendar for the weekly branch regardless of test day.
+    const sql=read('supabase/migrations/20270102071232_workspace_reminders_and_proof.sql');
+    const frozen=sql.slice(sql.indexOf('create function public.reserve_workspace_summary'))
+      .replace('create function','create or replace function').replaceAll('now()', "timestamptz '2027-01-04 18:00:00Z'");
+    await db.exec(frozen);
+    const id=await createItem({expiration:'2026-12-31'});
+    const submitted=await createItem({expiration:'2026-12-30'});
+    await db.query("update compliance_items set status='submitted' where id=$1",[submitted]);
+    const reserve=async ()=>(await db.query('select * from reserve_workspace_summary($1,true)',[ids.company])).rows.flatMap(row=>row.entries.map(entry=>({...entry,destination:row.destination})));
+    await db.query("update companies set timezone='UTC' where id=$1",[ids.company]);
+    await db.query("update workspace_reminder_settings set daily_summary=false where company_id=$1",[ids.company]);
+    assert.equal((await reserve()).length,0);
+    await db.query("update workspace_reminder_settings set weekly_overdue=true where company_id=$1",[ids.company]);
+    assert.equal((await db.query('select * from reserve_workspace_summary($1)',[ids.company])).rows.length,0);
+    const rows=await reserve();
+    assert.ok(rows.some(r=>r.item_id===id));
+    assert.ok(!rows.some(r=>r.item_id===submitted));
+    assert.equal((await reserve()).length,0);
+  });
   await db.close();
 });
 

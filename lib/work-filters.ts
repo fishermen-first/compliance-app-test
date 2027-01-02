@@ -1,6 +1,6 @@
 import { type ComplianceItem, itemIsSnoozed, isWorkQueueItem, matchesComplianceStatus } from '@/lib/compliance';
 
-export type WorkFilters = { owner: string; view: string; q: string; status: string };
+export type WorkFilters = { owner: string; view: string; q: string; status: string; vessel?: string; size?: string };
 
 export function workFilterHref(current: WorkFilters, updates: Partial<WorkFilters> & { page?: string } = {}) {
   const next = { ...current, ...updates };
@@ -8,6 +8,8 @@ export function workFilterHref(current: WorkFilters, updates: Partial<WorkFilter
   if (next.view !== 'active') params.set('view', next.view);
   if (next.q) params.set('q', next.q);
   if (next.status) params.set('status', next.status);
+  if (next.vessel) params.set('vessel', next.vessel);
+  if (next.size) params.set('size', next.size);
   if (updates.page) params.set('page', updates.page);
   return `/work?${params}`;
 }

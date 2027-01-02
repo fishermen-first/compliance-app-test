@@ -27,6 +27,7 @@ type ItemsPageProps = {
     card?: string;
     scope?: string;
     collection?: string;
+    size?: string;
     page?: string;
   };
 };
@@ -34,7 +35,7 @@ type ItemsPageProps = {
 type ColumnKey = 'item' | 'vessel' | 'owner' | 'agency' | 'frequency' | 'start' | 'expiration' | 'status' | 'note' | 'itemNumber';
 type SortKey = 'item' | 'vessel' | 'owner' | 'agency' | 'frequency' | 'start' | 'expiration' | 'status';
 
-const pageSize = 10;
+
 
 const columns: Array<{ key: ColumnKey; label: string }> = [
   { key: 'item', label: 'Record' },
@@ -64,7 +65,7 @@ function selectedColumns(value?: string) {
 function itemsHref(searchParams: ItemsPageProps['searchParams'], updates: Record<string, string | null | undefined>) {
   const params = new URLSearchParams();
 
-  for (const key of ['q', 'view', 'status', 'owner', 'vessel', 'area', 'sort', 'dir', 'columns', 'card', 'scope', 'collection', 'page']) {
+  for (const key of ['q', 'view', 'status', 'owner', 'vessel', 'area', 'sort', 'dir', 'columns', 'card', 'scope', 'collection', 'size', 'page']) {
     const value = Object.prototype.hasOwnProperty.call(updates, key) ? updates[key] : searchParams?.[key as keyof NonNullable<ItemsPageProps['searchParams']>];
     if (value) params.set(key, value);
   }
@@ -235,6 +236,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
     return true;
   }), sort, dir, today);
 
+  const pageSize = searchParams?.size === '50' ? 50 : searchParams?.size === '25' ? 25 : 10;
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const page = recordPage(searchParams?.page, totalPages);
   const startIndex = (page - 1) * pageSize;
@@ -282,7 +284,7 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
         <section className="panel queue-filter-panel" aria-label="Record filters">
           <div className="queue-tools">
             <form action="/items" className="search-form">
-              {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns', 'card', 'scope', 'collection'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
+              {(['view', 'owner', 'vessel', 'status', 'sort', 'dir', 'columns', 'card', 'scope', 'collection', 'size'] as const).map((key) => searchParams?.[key] ? <input key={key} name={key} type="hidden" value={searchParams[key]} /> : null)}
               <input name="q" defaultValue={searchParams?.q ?? ''} aria-label="Search compliance records" placeholder="Search records" />
               <button className="secondary-action" type="submit">Search</button>
             </form>
@@ -318,6 +320,8 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
           <div className="panel-heading">
             <div>
               <span>{filteredItems.length} records</span>
+              <nav className="rows-links" aria-label="Records per page">Rows {[10,25,50].map(n =>
+                <Link key={n} aria-current={pageSize === n ? 'true' : undefined} href={itemsHref(searchParams, { size: String(n), page: undefined })} scroll={false}>{n}</Link>)}</nav>
             </div>
           </div>
 

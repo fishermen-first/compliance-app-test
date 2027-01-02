@@ -138,6 +138,7 @@ const uiLoad = loader({
   'next/navigation': { useRouter: () => ({}), usePathname: () => '/work', useSearchParams: () => new URLSearchParams('page=2') },
   'next/link': ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
   '@/app/actions/tasks': {},
+  '@/app/actions/items': {},
   '@/app/actions/auth': {},
   '@/components/item-queue-controls': { ItemQueueControls: ({ returnTo }) => React.createElement('span', { 'data-return-to': returnTo }) },
   '@/lib/customer-data': { itemVessel: (row) => row.vessel_name || 'Company-wide' }
@@ -349,7 +350,8 @@ test('customer navigation groups history under Records and tools under Settings'
   for (const [activePath, parent] of [['/completed', '/items'], ['/reminders', '/settings'], ['/settings/import', '/settings']]) {
     const html = renderToStaticMarkup(React.createElement(AppSidebar, { companyName: 'Sample', userRole: 'Owner', activePath }));
     const nav = html.split('<nav')[1].split('</nav>')[0];
-    assert.equal(nav.match(/<a /g).length, 6);
+    assert.equal(nav.match(/<a /g).length, 7);
+    assert.match(nav, /href="\/vessels"/);
     const current = nav.match(/<a [^>]*aria-current="page"[^>]*>/g);
     assert.equal(current?.length, 1);
     assert.ok(current[0].includes(`href="${parent}"`));
@@ -411,9 +413,12 @@ test('User record scope respects supporting assignments, archive state and dashb
 });
 
 test('User completed history and CSV retain the selected assignment scope', async () => {
-  const rows = [item('PersonalProof', {status:'complete'}), item('TeamProof', {status:'complete',owner_codes:['XX'],owner_current:'XX'})];
+  const rows = [item('PersonalProof', {status:'complete',completion_proof_url:'https://example.test/current'}), item('Legacy',{status:'complete',sharepoint_url:'https://example.test/reference'}), item('TeamProof', {status:'complete',owner_codes:['XX'],owner_current:'XX'})];
   const mine = await renderRecords(rows, {}, 'office_user', 'completed');
   assert.match(mine, /PersonalProof/);
+  assert.ok(mine.includes('href="https://example.test/current"'));
+  assert.match(mine, /Reference only · verify/);
+  assert.equal((mine.match(/class="proof-chip" /g) ?? []).length, 1);
   assert.doesNotMatch(mine, /TeamProof|data-label="Assigned to"/);
   const all = await renderRecords(rows, {collection:'all'}, 'office_user', 'completed');
   assert.match(all, /TeamProof/);
@@ -629,4 +634,34 @@ test('upcoming dates distinguish starts from expirations, with expiration winnin
   assert.match(html, /Start tomorrow/);
   assert.match(html, /Expires tomorrow/);
   assert.doesNotMatch(html, /Due tomorrow/);
+});
+
+test('a vessel filter keeps scoped records and paging, with update controls only for manageable work', async () => {
+  const rows = Array.from({length: 51}, (_, n) => item('Permit' + n, { vessel_name: 'North Star' }));
+  const queue = renderToStaticMarkup(React.createElement(CombinedDashboard, {
+    ...props, complianceItems: [...rows, item('Other vessel')], vessel: 'North Star', size: '25', manageableItemIds: ['Permit0'], reminderDates: { Permit0: '2027-01-12' }
+  }));
+  assert.equal(queue.match(/class="cdash-work-row"/g).length, 25);
+  assert.match(queue, /Next reminder date · [^<]*2027/);
+  assert.equal(queue.match(/class="queue-update"/g).length, 1);
+  assert.match(queue, /vessel=North\+Star&amp;size=25&amp;page=2/);
+  assert.doesNotMatch(queue, /Unrelated task|Other vessel/);
+  assert.match(await renderRecords(rows,{size:'50'}), /Showing 1-50 of 51/);
+});
+
+test('vessel page scopes office work and links to the exact company-wide filter', async () => {
+  const Page = loader({
+    'next/link': ({ href, children }) => React.createElement('a', {href},children),
+    '@/components/customer-sidebar': { CustomerSidebar: () => null },
+    '@/lib/customer-data': {
+      getCustomerContext: () => ({ user: {}, membership: { company_id: 'one', role:'office_user' },
+        supabase: { from: () => ({ select: () => ({ eq: () => ({ order: () => ({data:[{id:'a',name:'Mine'},{id:'b',name:'Private'}]}) }) }) }) } }),
+      getCompanyOwnerCodes: () => [{code:'ES',is_assigned_to_current_user:true}],
+      getCustomerItems: () => [item('Office',{vessel_id:null}), item('A',{vessel_id:'a'}), item('B',{vessel_id:'b',owner_codes:['MA'],owner_current:'MA'})]
+    }
+  })('@/app/vessels/page').default;
+  const html = renderToStaticMarkup(await Page());
+  assert.match(html,/vessel=Company-wide/);
+  assert.match(html,/vessel=Mine/);
+  assert.doesNotMatch(html,/Private/);
 });

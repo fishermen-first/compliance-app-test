@@ -32,6 +32,7 @@ export function mapComplianceItem(row: any): ComplianceItem {
     status: row.status,
     status_notes: row.status_notes,
     instructions: row.instructions,
+    completion_proof_url: row.completion_proof_url,
     sharepoint_url: row.sharepoint_url,
     completed_at: row.completed_at,
     discontinued_at: row.discontinued_at,

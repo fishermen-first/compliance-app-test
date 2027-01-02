@@ -114,7 +114,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
   });
 
   const csv = [
-    ['Item', 'Vessel', 'Assigned to', 'Completed', 'By', 'Final note', 'Proof', 'Archived', 'Archive reason'].map(csvEscape).join(','),
+    ['Item', 'Vessel', 'Assigned to', 'Completed', 'By', 'Final note', 'Cycle proof', 'Reference link (unverified)', 'Archived', 'Archive reason'].map(csvEscape).join(','),
     ...sorted.map((item) => [
       item.item_name,
       itemVessel(item),
@@ -122,6 +122,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
       item.completed_at ?? '',
       actorLabel(historyByItem.get(item.id)),
       item.status_notes ?? '',
+      item.completion_proof_url ?? '',
       item.sharepoint_url ?? '',
       item.archived_at ? 'Yes' : 'No',
       item.archive_reason ?? ''
@@ -219,7 +220,7 @@ export default async function CompletedPage({ searchParams }: CompletedPageProps
                       <td data-label="Completed">{formatDate(item.completed_at)}</td>
                       <td data-label="By">{actorLabel(history)}</td>
                       <td data-label="Final note"><span className="cell-note">{item.status_notes ?? history?.notes ?? 'No final note'}</span></td>
-                      <td data-label="Proof">{item.sharepoint_url ? <a className="proof-chip" href={item.sharepoint_url}>Proof</a> : <span className="proof-chip is-empty">- none filed</span>}</td>
+                      <td data-label="Proof">{item.completion_proof_url ? <a className="proof-chip" href={item.completion_proof_url}>Cycle proof</a> : <span className="proof-chip is-empty">{item.sharepoint_url ? 'Reference only · verify' : 'None filed'}</span>}</td>
                     </tr>
                   );
                 })}

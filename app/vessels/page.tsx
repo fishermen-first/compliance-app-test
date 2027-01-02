@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { CustomerSidebar as AppSidebar } from '@/components/customer-sidebar';
-import { workspaceToday, formatDate, isWorkQueueItem, type ComplianceItem } from '@/lib/compliance';
-import { getCustomerContext, getCustomerItems } from '@/lib/customer-data';
-import { accessRoleLabel } from '@/lib/roles';
+import { workspaceToday, formatDate, expirationBucket, itemHasAnyOwnerCode } from '@/lib/compliance';
+import { getCompanyOwnerCodes, getCustomerContext, getCustomerItems } from '@/lib/customer-data';
+import { accessRoleLabel, canCreateComplianceItems } from '@/lib/roles';
 
 type VesselRow = {
   id: string;
@@ -10,23 +10,27 @@ type VesselRow = {
   active: boolean;
 };
 
-function nextItem(items: ComplianceItem[]) {
-  return [...items]
-    .filter((item) => !['complete', 'discontinued'].includes(item.status))
-    .sort((a, b) => (a.start_working_on ?? a.expiration_date ?? '9999-12-31').localeCompare(b.start_working_on ?? b.expiration_date ?? '9999-12-31'))[0];
-}
-
 export default async function VesselsPage() {
   const { supabase, membership, company, profile, user } = await getCustomerContext();
   const today = workspaceToday(company?.timezone || 'America/Los_Angeles');
-  const [{ data: vessels }, items] = await Promise.all([
+  const [{ data: vessels, error }, all, codes] = await Promise.all([
     supabase.from('vessels').select('id, name, active').eq('company_id', membership.company_id).order('name'),
-    getCustomerItems(membership.company_id)
+    getCustomerItems(membership.company_id), getCompanyOwnerCodes(membership.company_id)
   ]);
 
-  const vesselRows: VesselRow[] = vessels ?? [];
-  const companyWideItems = items.filter((item) => !item.vessel_id);
-  const totalOpen = items.filter((item) => !['complete', 'discontinued'].includes(item.status)).length;
+  if (error) throw Error('Vessels could not be loaded');
+  const personal = membership.role === 'office_user';
+  const mine = codes.filter(code => code.is_assigned_to_current_user).map(code => code.code);
+  const items = personal ? all.filter(item => itemHasAnyOwnerCode(item, mine)) : all;
+  const vesselRows: VesselRow[] = (vessels ?? []).filter(vessel => !personal || items.some(item => item.vessel_id === vessel.id));
+  const open = items.filter(item => !['complete', 'discontinued'].includes(item.status));
+  const groups = [...vesselRows, { id: null, name: 'Company-wide', active: true }].map(vessel => {
+    const records = open.filter(item => item.vessel_id === vessel.id);
+    const overdue = records.filter(item => expirationBucket(item, today) === 'overdue').length;
+    const soon = records.filter(item => ['today', 'due'].includes(expirationBucket(item, today) ?? '')).length;
+    const next = records.filter(item => item.expiration_date).sort((a,b) => a.expiration_date!.localeCompare(b.expiration_date!))[0];
+    return { ...vessel, overdue, soon, next, count: records.length };
+  }).sort((a,b) => b.overdue-a.overdue || (a.next?.expiration_date ?? '9999').localeCompare(b.next?.expiration_date ?? '9999'));
 
   return (
     <div className="app-shell">
@@ -42,9 +46,9 @@ export default async function VesselsPage() {
           <div>
             <p className="eyebrow">Vessels</p>
             <h1>Compliance by vessel</h1>
-            <p>Use this when a captain, office user, or manager asks what applies to one vessel versus the company as a whole.</p>
+            <p>{personal ? 'Your assigned records' : 'Workspace records'} · Includes snoozed deadlines.</p>
           </div>
-          <Link className="primary-action" href="/items/new">New item</Link>
+          {canCreateComplianceItems(membership.role) && <Link className="primary-action" href="/items/new">New item</Link>}
         </header>
 
         <section className="customer-summary-grid" aria-label="Vessel summary">
@@ -55,52 +59,32 @@ export default async function VesselsPage() {
           </article>
           <article>
             <span>Open items</span>
-            <strong>{totalOpen}</strong>
+            <strong>{open.length}</strong>
             <p>Across vessel and company work</p>
           </article>
           <article>
             <span>Company-wide</span>
-            <strong>{companyWideItems.length}</strong>
-            <p>Items not tied to one vessel</p>
+            <strong>{open.filter(item => !item.vessel_id).length}</strong>
+            <p>Open company records</p>
           </article>
         </section>
 
         <section className="vessel-card-grid">
-          {vesselRows.map((vessel) => {
-            const vesselItems = items.filter((item) => item.vessel_id === vessel.id);
-            const openItems = vesselItems.filter((item) => !['complete', 'discontinued'].includes(item.status));
-            const actionItems = openItems.filter((item) => isWorkQueueItem(item, today));
-            const upcoming = nextItem(vesselItems);
-            return (
-              <article className="panel vessel-summary-card" key={vessel.id}>
-                <div>
-                  <span>{vessel.active ? 'Active vessel' : 'Inactive vessel'}</span>
-                  <h2>{vessel.name}</h2>
-                </div>
-                <dl>
-                  <div><dt>Open</dt><dd>{openItems.length}</dd></div>
-                  <div><dt>Needs action</dt><dd>{actionItems.length}</dd></div>
-                  <div><dt>Total records</dt><dd>{vesselItems.length}</dd></div>
-                </dl>
-                <p>{upcoming ? `Next: ${upcoming.item_name} on ${formatDate(upcoming.start_working_on ?? upcoming.expiration_date)}` : 'No scheduled work saved for this vessel.'}</p>
-                <Link className="secondary-link" href={`/items?vessel=${encodeURIComponent(vessel.name)}`}>View vessel items</Link>
-              </article>
-            );
-          })}
-
-          <article className="panel vessel-summary-card">
-            <div>
-              <span>Company-wide</span>
-              <h2>Not vessel-specific</h2>
-            </div>
-            <dl>
-              <div><dt>Open</dt><dd>{companyWideItems.filter((item) => !['complete', 'discontinued'].includes(item.status)).length}</dd></div>
-              <div><dt>Needs action</dt><dd>{companyWideItems.filter((item) => isWorkQueueItem(item, today)).length}</dd></div>
-              <div><dt>Total records</dt><dd>{companyWideItems.length}</dd></div>
-            </dl>
-            <p>Company-wide records include food safety, administration, or fleet-level compliance items.</p>
-            <Link className="secondary-link" href="/items?vessel=company-wide">View company-wide items</Link>
-          </article>
+          {groups.map(group => (
+            <article className="panel vessel-summary-card" key={group.id ?? 'office'}>
+              <div>
+                <span>{group.id ? group.active ? 'Active vessel' : 'Inactive vessel' : 'Office'}</span>
+                <h2>{group.name}</h2>
+              </div>
+              <dl>
+                <div><dt>Open</dt><dd>{group.count}</dd></div>
+                <div><dt>Overdue</dt><dd>{group.overdue}</dd></div>
+                <div><dt>Today through +30 days</dt><dd>{group.soon}</dd></div>
+              </dl>
+              <p>{group.next ? group.next.item_name + ' · ' + formatDate(group.next.expiration_date) : 'No open expiration dates'}</p>
+              <Link className="secondary-link" href={`/items?vessel=${encodeURIComponent(group.name)}`}>View records</Link>
+            </article>
+          ))}
         </section>
       </main>
     </div>

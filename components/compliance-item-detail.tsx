@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/status-badge';
 import {
   type ComplianceItem,
   daysUntil,
+  nextExpectedReminder,
   displayState,
   frequencyLabelOptions,
   formatDate,
@@ -99,44 +100,6 @@ function actorLabel(entry: HistoryEntry) {
 
 function ruleFor(rules: ReminderRule[], triggerType: string, audience = 'owner') {
   return rules.find((rule) => rule.trigger_type === triggerType && (rule.audience ?? 'owner') === audience);
-}
-
-function addDays(value: string, days: number) {
-  const date = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return null;
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-function daysBetweenIso(start: string, end: string) {
-  const startDate = new Date(`${start}T00:00:00`);
-  const endDate = new Date(`${end}T00:00:00`);
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null;
-  return Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000);
-}
-
-function nextExpectedReminder(item: ComplianceItem, rules: ReminderRule[], today: string) {
-  const dates = rules.flatMap((rule) => {
-    if (!rule.active) return [];
-    if (rule.trigger_type === 'on_start_date' && item.start_working_on) return [item.start_working_on];
-    if (rule.trigger_type === 'days_before_expiration' && item.expiration_date) {
-      const date = addDays(item.expiration_date, -(rule.days_before ?? 0));
-      return date ? [date] : [];
-    }
-    if (rule.trigger_type === 'repeat_after_start' && item.start_working_on && rule.repeat_every_days) {
-      if (item.status === 'submitted') return [];
-      const elapsed = daysBetweenIso(item.start_working_on, today);
-      if (elapsed === null) return [];
-      const interval = rule.repeat_every_days;
-      const nextOffset = elapsed <= 0 ? 0 : Math.ceil(elapsed / interval) * interval;
-      const date = addDays(item.start_working_on, nextOffset);
-      return date ? [date] : [];
-    }
-    if (rule.trigger_type === 'on_specific_date' && rule.send_on) return [rule.send_on];
-    return [];
-  });
-
-  return dates.filter((date) => date >= today).sort()[0] ?? null;
 }
 
 function uniqueNumbers(values: Array<number | null>) {
@@ -307,8 +270,10 @@ export function ComplianceItemDetail({
             {(!personal || readOnly) && <span className="own-chip">{assignedToLabel}</span>}
             <span>Start {formatDate(item.start_working_on)}</span>
             <span>Expires {formatDate(item.expiration_date)}</span>
+            {item.completion_proof_url && <a href={item.completion_proof_url}>Proof for {formatDate(item.completed_at)}</a>}
+            {item.previous_item_id && <Link href={itemPathPrefix + '/' + item.previous_item_id}>Previous cycle and proof</Link>}
             {nextReminder && <span>Next reminder {formatDate(nextReminder)}</span>}
-            {item.sharepoint_url && <a href={item.sharepoint_url}>Open document</a>}
+            {item.sharepoint_url && <a href={item.sharepoint_url}>Reference document</a>}
           </div>
         </div>
         <div className="item-status-top">
@@ -344,7 +309,7 @@ export function ComplianceItemDetail({
             <article className="detail-card act-card">
               <div>
                 <h2>Update record</h2>
-                {item.instructions && <details className="record-instructions"><summary>Instructions</summary><p>{item.instructions}</p></details>}
+                {item.instructions && <details open className="record-instructions"><summary>Instructions</summary><p>{item.instructions}</p></details>}
               </div>
               {canUpdateStatus ? (
                 <SaveForm action={updateComplianceItemStatus} resetAfterSave success="Status and note saved." id={statusFormId}>
@@ -367,6 +332,15 @@ export function ComplianceItemDetail({
                     </label>
                   </>
                 ) : null}
+              </div>
+              {canUpdateStatus ? (
+                <>
+                  {item.status_notes && <p className="last-note">Latest note: {item.status_notes}</p>}
+                  <textarea className="note-input" form={statusFormId} name="notes" aria-label="Status note" placeholder="Add a status note…" rows={3} />
+                  <button form={statusFormId} type="submit" className="secondary-action save-update">Save update</button>
+                </>
+              ) : null}
+              <div className="completion-action">
                 {canCompleteNow ? (
                   <CompleteItemModal
                     key={JSON.stringify(nextDates)}
@@ -381,13 +355,6 @@ export function ComplianceItemDetail({
                   />
                 ) : null}
               </div>
-              {canUpdateStatus ? (
-                <>
-                  {item.status_notes && <p className="last-note">Latest note: {item.status_notes}</p>}
-                  <textarea className="note-input" form={statusFormId} name="notes" aria-label="Status note" placeholder="Add a status note…" rows={3} />
-                  <button form={statusFormId} type="submit" className="secondary-action save-update">Save update</button>
-                </>
-              ) : null}
             </article>
           ) : null}
 
@@ -431,7 +398,7 @@ export function ComplianceItemDetail({
               <div><dt>Frequency</dt><dd>{item.frequency_label ?? '-'}</dd></div>
               <div><dt>Dates</dt><dd>{formatDate(item.start_working_on)} to {formatDate(item.expiration_date)}</dd></div>
               <div><dt>Compliance area</dt><dd>{item.compliance_area ?? 'Other'}</dd></div>
-              <div><dt>SharePoint</dt><dd>{item.sharepoint_url ? <a href={item.sharepoint_url}>Open document</a> : '-'}</dd></div>
+              <div><dt>Reference link</dt><dd>{item.sharepoint_url ? <a href={item.sharepoint_url}>Open reference</a> : '-'}</dd></div>
               <div><dt>Standing instructions</dt><dd>{item.instructions || '-'}</dd></div>
             </dl>
           </details>

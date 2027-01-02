@@ -1,3 +1,4 @@
+import { platformDefaults } from '@/lib/reminder-preview';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createComplianceItem } from '@/app/actions/items';
@@ -165,6 +166,7 @@ export default async function NewItemPage() {
     supabase.from('companies').select('timezone').eq('id', membership.company_id).single()
   ]);
 
+  const preferences = await supabase.from('workspace_reminder_settings').select('*').eq('company_id', membership.company_id).maybeSingle();
   const owners = ownerOptions(
     (ownerCodes ?? []) as OwnerCodeRow[],
     (memberships ?? []) as unknown as MembershipRow[],
@@ -265,13 +267,14 @@ export default async function NewItemPage() {
                 <span className="new-item-label">Start working on</span>
                 <input name="startWorkingOn" type="date" />
               </label>
-              <p className="new-item-schedule-note">Default reminders use the start date and 14 days before expiration. Adjust the schedule after saving.</p>
+              <p className="new-item-schedule-note">Workspace defaults apply. Adjust the schedule after saving.</p>
             </details>
-            <NewItemSchedulePreview
+            {preferences.error ? <p role="alert">Cannot verify the default reminder dates.</p> : <NewItemSchedulePreview
+              defaults={preferences.data ?? platformDefaults}
               formId={newItemFormId}
               today={workspaceToday(company?.timezone || 'America/Los_Angeles')}
               mappedCodes={((ownerCodes ?? []) as OwnerCodeRow[]).filter(owner => owner.user_id && relation(owner.profiles)?.email?.trim()).map(owner => owner.code)}
-            />
+            />}
           </section>
 
           <NewItemNotesDisclosure>

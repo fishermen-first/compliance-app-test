@@ -1,3 +1,5 @@
+import { saveWorkspaceReminders } from './reminder-actions';
+import { platformDefaults } from '@/lib/reminder-preview';
 import Link from 'next/link';
 import { ArrowUpRight, Bell, Building2, FileUp, ListChecks, Users, Tags } from 'lucide-react';
 import { redirect } from 'next/navigation';
@@ -227,6 +229,8 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
     );
   }
 
+  const preferences = await supabase.from('workspace_reminder_settings').select('*').eq('company_id', companyId).maybeSingle();
+  const defaults = preferences.data ?? platformDefaults;
   const startOfWeek = new Date();
   startOfWeek.setHours(0, 0, 0, 0);
   const endOfWeek = new Date(startOfWeek);
@@ -526,7 +530,21 @@ export default async function SettingsPage({ searchParams }: SettingsProps) {
         <h2>Compliance</h2>
         <Link href="/settings/lists"><ListChecks /> Vessels and reference lists <ArrowUpRight /></Link>
         <details>
-          <summary><Bell /> Email reminders</summary>
+          <summary id="email-settings"><Bell /> Email reminders</summary>
+          {preferences.error ? <p role="alert">Reminder preferences unavailable. Reload before making changes.</p> :
+            <form className="schedule-defaults" action={saveWorkspaceReminders}>
+              <input type="hidden" name="workspace" value={companyId} />
+              <h2>New record defaults</h2>
+              <p>Applies to new and imported records. Renewals keep their saved rules. Edit any record’s schedule to override these dates.</p>
+              <label><input type="checkbox" name="start" defaultChecked={defaults.on_start} /> On the start date</label>
+              <label>Days before expiration<input type="text" required name="days" defaultValue={defaults.lead_days.join(', ')} maxLength={60} aria-describedby="days-help" /></label>
+              <small id="days-help">Enter up to 12 comma-separated numbers from 0 to 365. Use 0 for expiration day.</small>
+              <h2>Delivery for the whole workspace</h2>
+              <p>These choices also affect existing records. External contacts continue to receive individual messages.</p>
+              <label><input type="checkbox" name="daily" defaultChecked={defaults.daily_summary} /> Combine each primary recipient’s scheduled reminders into a daily summary</label>
+              <label><input type="checkbox" name="weekly" defaultChecked={defaults.weekly_overdue} /> Every Monday, include overdue records awaiting action, even without a scheduled reminder. Excludes submitted work.</label>
+              <button type="submit" className="primary-action">Save reminder preferences</button>
+            </form>}
           <Link className="secondary-link" href="/reminders">Open reminder queue and send log →</Link>
           <section className="stack-panel" aria-labelledby="settings-reminder-heading">
             <div className="stack-panel-head">

@@ -366,7 +366,10 @@ export async function completeComplianceItem(formData: FormData) {
   if (!['automatic', 'none', 'undated', 'dated'].includes(nextRecordMode)) throw new Error('Choose a valid next record option.');
   const shouldCreateNext = nextRecordMode !== 'none' && (nextRecordMode !== 'automatic' || formData.get('createNext') === 'on');
 
-  const { data: newItemId, error } = await supabase.rpc('complete_compliance_item_v2', {
+  const proof = optionalString(formData, 'proofUrl');
+  if (proof && (proof.length > 2048 || !/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?([/?#]\S*)?$/.test(proof))) throw Error('Use an HTTPS proof link.');
+  const { data: newItemId, error } = await supabase.rpc('complete_with_proof', {
+    proof_url: proof,
     next_record_mode: nextRecordMode,
     target_item_id: itemId,
     completion_date: requiredString(formData, 'completionDate'),

@@ -88,3 +88,17 @@ export function buildReminderEmail(reminder: ReminderEmailReminder, context: Rem
 
   return { subject, body, html };
 }
+
+type SummaryItem = { item_id: string; item_name: string; vessel_name: string | null; expiration_date: string | null };
+
+export function buildSummary(items: SummaryItem[], today: string, appBaseUrl: string) {
+  const subject = `Compliance summary · ${today} · ${items.length} ${items.length === 1 ? 'record' : 'records'}`;
+  const groups = new Map<string, string[]>([['Overdue', []], ['Due today', []], ['Due in 1–7 days', []], ['Other reminders', []]]);
+  for (const item of [...items].sort((a,b) => (a.expiration_date ?? '9999').localeCompare(b.expiration_date ?? '9999') || a.item_id.localeCompare(b.item_id))) {
+    const days = item.expiration_date ? (Date.parse(item.expiration_date) - Date.parse(today)) / 86400000 : Infinity;
+    const section = days < 0 ? 'Overdue' : days === 0 ? 'Due today' : days <= 7 ? 'Due in 1–7 days' : 'Other reminders';
+    groups.get(section)!.push(`${item.vessel_name || 'Company-wide'} · ${item.item_name} · ${item.expiration_date ? 'Expiration ' + formatReminderDate(item.expiration_date) : 'No expiration date'}\n${reminderUrl(appBaseUrl,item.item_id)}`);
+  }
+  const body = [subject, ...[...groups].filter(([,rows]) => rows.length).map(([label,rows]) => [label,...rows].join('\n\n'))].join('\n\n');
+  return { subject, body };
+}

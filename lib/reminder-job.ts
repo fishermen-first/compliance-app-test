@@ -38,7 +38,7 @@ export async function runReminderJob(request: Request, schedule: boolean) {
         if (scheduled.error) throw new Error(scheduled.error.message);
         queuedCount += scheduled.data ?? 0;
       }
-      const result = await sendQueuedRemindersForCompany(company.id, deadline);
+      const result = await sendQueuedRemindersForCompany(company.id, deadline, schedule);
       results.push({ companyId: company.id, ...result });
     } catch (error) {
       results.push({

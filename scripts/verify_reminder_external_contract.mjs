@@ -151,6 +151,7 @@ test('isolated Postgres claims, overlapping batches and interrupted delivery', a
   // Implement only the sender's PostgREST operations over the local database.
   const admin = {
     async rpc(name, args) {
+      if (name === 'reserve_workspace_summary') return { data: [] };
       assert.equal(name, 'claim_due_reminders');
       const { rows } = await db.query('select * from claim_due_reminders($1,$2)', [args.target_company_id, args.claim_limit]);
       return { data: rows };
@@ -333,4 +334,67 @@ test('same-day backup runs the actual scheduler after a missed run and does not 
   await db.exec("update reminder_send_log set status='sent',sent_at=now()");
   assert.equal((await run()).queuedCount, 0);
   assert.equal((await db.query('select count(*) n from reminder_send_log')).rows[0].n, 2);
+});
+
+test('workspace choices include expiration day, allow disabling the start, and preserve ordering', () => {
+  const { defaultReminderDates } = loadServerFile('lib/reminder-preview.ts', {});
+  const entries = defaultReminderDates('2027-01-01', '2027-01-21', {on_start:false,lead_days:[7,0,14,3]});
+  assert.deepEqual(Array.from(entries, ([date]) => date), ['2027-01-07','2027-01-14','2027-01-18','2027-01-21']);
+  assert.equal(entries.at(-1)[1], 'Expiration day');
+});
+
+test('summary uses one link per record and separates overdue from upcoming work', () => {
+  const { buildSummary } = loadReminderEmailModule();
+  const { body } = buildSummary([reminder,{...reminder,item_id:'expired',expiration_date:'2026-08-01'}], '2026-08-02', appBaseUrl);
+  assert.match(body, /Overdue[\s\S]*items\/expired[\s\S]*Due in 1–7 days/);
+  assert.equal(body.match(/https:\/\//g).length, 2);
+  assert.doesNotMatch(body,/Send the signed/);
+});
+
+for (const rejected of [false, true]) test('summary transport handles ' + (rejected ? 'provider rejection' : 'lost response'), async () => {
+  const calls = [], flags = [];
+  let update;
+  const admin = {
+    rpc(name, args) {
+      if (name === 'claim_due_reminders') return { data: [] };
+      assert.equal(name, 'reserve_workspace_summary');
+      flags.push(args.include_weekly);
+      return { data: flags.length === 1 ? [{batch_id:'batch', destination:'primary@example.test',
+        entries:[reminder,{...reminder,item_id:'second',item_name:'Permit'}]}] : [] };
+    },
+    from(table) {
+      return {
+        update(value) { assert.equal(table,'reminder_send_log'); update=value; return this; },
+        eq(key,value) { if (key==='summary_id') assert.equal(value,'batch'); return this; },
+        is() { return this; },
+        select() { return update ? {data:[{},{}]} : this; },
+        single() { return {data:{timezone:'UTC'}}; }
+      };
+    }
+  };
+  const { sendQueuedRemindersForCompany } = loadServerFile('lib/reminder-sender.ts', {
+    '@/lib/compliance': loadServerFile('lib/compliance.ts', {}), 'server-only': {}, 'node:crypto': require('node:crypto'),
+    '@/lib/env': { env: { appBaseUrl } }, '@/lib/reminder-email': loadReminderEmailModule(),
+    '@/lib/supabase/admin': { createAdminClient: () => admin },
+    resend: { Resend: class {
+      emails = { send(payload, {idempotencyKey}) {
+        calls.push({payload,idempotencyKey});
+        if (rejected) return {error:{name:'validation_error'}};
+        if (calls.length===1) throw Error('lost response');
+        return {data:{id:'accepted'}};
+      } };
+    } }
+  });
+  const result = await sendQueuedRemindersForCompany('company',undefined,true);
+  assert.deepEqual(flags,[true,false]);
+  assert.equal(result.claimedCount,2);
+  assert.equal(result.sentCount,rejected?0:1);
+  assert.equal(result.failedCount,rejected?1:0);
+  assert.equal(calls.length,rejected?1:2);
+  if (!rejected) assert.deepEqual(calls[0],calls[1]);
+  assert.equal(calls[0].payload.to,'primary@example.test');
+  assert.match(calls[0].payload.text,/Permit/);
+  assert.doesNotMatch(update.body,/Permit/);
+  assert.equal(update.status,rejected?'failed':'sent');
+  if (rejected) assert.match(update.failure_reason,/Verify/);
 });

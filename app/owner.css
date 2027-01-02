@@ -398,3 +398,40 @@
   overflow-wrap: anywhere;
 }
 .new-item-schedule-preview[data-warning="true"] :is(h3, p) { color: inherit; }
+
+/* Shared workspace navigation and operational controls. */
+.app-shell { --muted: #51615d; --faint: #596961; }
+.app-shell .side-nav a { align-items: center; }
+.app-shell .side-nav-copy strong { display: block; line-height: 1.3; }
+.app-shell :is(.side-nav a.active, .cdash-scope a.active, .work-scope a.active) {
+  color: white; background: var(--teal); border-color: var(--teal);
+}
+.app-shell .side-nav a.active :is(strong, svg) { color: white; }
+.app-shell :is(button, a, input, summary, select, textarea):focus-visible { outline: 3px solid #2064ac; outline-offset: 3px; }
+.schedule-defaults { display: grid; gap: 12px; padding: 18px; background: white; border: 1px solid var(--line); border-radius: 12px; margin: 12px 0; }
+.schedule-defaults :is(h2,p) { margin: 0; }
+.schedule-defaults h2 { font-size: 17px; }
+.schedule-defaults input[type="text"] { display: block; margin-top: 6px; border: 1px solid #75837f; border-radius: 6px; padding: 10px; width: min(100%, 320px); }
+.schedule-defaults input[type="checkbox"] { accent-color: var(--teal); }
+.schedule-defaults button { justify-self: start; }
+.rows-links { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+.rows-links a { padding: 6px; color: var(--teal-dark); }
+.rows-links a[aria-current] { background: var(--green-soft); border-radius: 6px; font-weight: 700; }
+.combined-dashboard .work-search .rows-choice { flex: 0 1 78px; min-width: 72px; }
+.deadline-heading { margin: 0; padding: 9px 18px; background: var(--sidebar); font-size: 13px; color: var(--teal-dark); }
+.compact-work .cdash-work-row { min-height: 66px; padding-block: 10px; }
+.queue-update, .completion-action .complete-trigger { padding: 8px 12px; border: 1px solid var(--teal); background: white; color: var(--teal-dark); font: inherit; font-weight: 650; border-radius: 8px; cursor: pointer; }
+.workflow-dialog.queue-drawer { width: min(460px,100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0 0 0 auto; padding: 24px; overflow: auto; overflow-wrap: anywhere; border-radius: 12px 0 0 12px; }
+.queue-drawer > header { display: flex; align-items: flex-start; gap: 16px; justify-content: space-between; }
+.queue-drawer > header h2 { font-size: 20px; margin: 0; }
+.queue-drawer > form { margin-block: 18px; padding: 0; }
+.queue-drawer > form :is(select,textarea) { display: block; width: 100%; min-width: 0; }
+.queue-drawer > .complete-trigger small, .completion-action small { display: block; }
+.act-card .stbtns { grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 12px; }
+.act-card .note-input { margin-top: 8px; }
+.completion-action:not(:empty) { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; }
+@media (max-width: 1100px) {
+  .compact-work .cdash-work-row { grid-template-columns: 32px minmax(0,1fr) 32px; }
+  .compact-work .cdash-work-row > .workflow-row-actions { grid-column: 2 / -1; grid-row: 2; width: 100%; }
+  .compact-work .workflow-row-actions + .cdash-row-link { grid-row: 1; grid-column: 3; }
+}

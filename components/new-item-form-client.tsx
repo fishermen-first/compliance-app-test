@@ -4,10 +4,11 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 
-import { defaultReminderDates } from '@/lib/reminder-preview';
+import { defaultReminderDates, platformDefaults } from '@/lib/reminder-preview';
 import { formatDate } from '@/lib/compliance';
 
-export function NewItemSchedulePreview({ formId, today, mappedCodes }: {
+export function NewItemSchedulePreview({ formId, today, mappedCodes, defaults = platformDefaults }: {
+  defaults: typeof platformDefaults;
   formId: string;
   today: string;
   mappedCodes: string[];
@@ -33,7 +34,7 @@ export function NewItemSchedulePreview({ formId, today, mappedCodes }: {
     };
   }, [formId]);
 
-  const dates = defaultReminderDates(values.start, values.expiration);
+  const dates = defaultReminderDates(values.start, values.expiration, defaults);
   const mapped = mappedCodes.includes(values.owner);
   const upcoming = dates.filter(([date]) => date >= today);
   return (
@@ -42,7 +43,7 @@ export function NewItemSchedulePreview({ formId, today, mappedCodes }: {
       <div>
         <h3>{mapped ? 'Primary reminder recipient · ' + values.owner : 'No reminder recipient'}</h3>
         {!mapped && <p>{values.owner ? values.owner + ' has no mapped email.' : 'Select a primary owner.'} No default email can be sent until an owner with an email is assigned.</p>}
-        {!dates.length && <p>Add a start date or expiration date to see reminder dates.</p>}
+        {!dates.length && <p>{defaults.on_start ? 'Add a start or expiration date to see reminders.' : 'Add an expiration date to see reminders.'}</p>}
         <div className="new-item-preview-dates">
           {dates.map(([date, label]) => (
             <span className="new-item-preview-date" key={date}>
@@ -50,7 +51,7 @@ export function NewItemSchedulePreview({ formId, today, mappedCodes }: {
             </span>
           ))}
         </div>
-        <p>Supporting owners do not automatically get emails. Submission stops repeating reminders only. Dates that coincide produce one email per recipient.</p>
+        <p>{defaults.daily_summary && 'Primary reminders are grouped in a daily summary. '}{defaults.weekly_overdue && 'Monday overdue summaries are enabled. '}Supporting owners do not automatically get emails. Submission stops repeating reminders only. Dates that coincide produce one email per recipient.</p>
       </div>
     </div>
   );

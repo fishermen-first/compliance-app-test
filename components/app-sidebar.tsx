@@ -1,6 +1,6 @@
 import { NavigationToggle } from '@/components/navigation-toggle';
 import Link from 'next/link';
-import { LayoutDashboard, CalendarDays, ClipboardList, HelpCircle, ListChecks, ListTodo, LogOut, Settings, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, Ship, CalendarDays, ClipboardList, HelpCircle, ListChecks, ListTodo, LogOut, Settings, ShieldCheck } from 'lucide-react';
 import { signOut } from '@/app/actions/auth';
 
 const userLabels: Record<string, string> = {
@@ -17,6 +17,7 @@ const navSections = [
   ] },
   { label: 'Compliance', items: [
     { label: 'Records', icon: ListChecks, href: '/items' },
+    { label: 'Vessels', icon: Ship, href: '/vessels' },
     { label: 'Schedule', icon: CalendarDays, href: '/calendar' }
   ] },
   { label: 'Workspace', items: [{ label: 'Settings', icon: Settings, href: '/settings' }] }

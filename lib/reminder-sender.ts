@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { Resend } from 'resend';
 import { workspaceToday } from '@/lib/compliance';
 import { env } from '@/lib/env';
-import { buildReminderEmail } from '@/lib/reminder-email';
+import { buildReminderEmail, buildSummary } from '@/lib/reminder-email';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 const senderEmail = process.env.RESEND_FROM_EMAIL ?? 'FF Compliance <alerts@fishermenfirst.org>';
@@ -143,22 +143,7 @@ async function deliver(admin: Admin, resend: Resend, reminder: ClaimedReminder, 
     reminder.company_id, reminder.item_id, reminder.recipient_email, reminder.scheduled_for
   ])).digest('hex');
   const payload = { from: senderEmail, to: reminder.recipient_email, subject, text: body, html };
-  let providerId: string | undefined;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
-    try {
-      const result = await resend.emails.send(payload, { idempotencyKey: 'compliance/' + key });
-      if (result.data?.id) {
-        providerId = result.data.id;
-        break;
-      }
-      if (result.error && !['rate_limit_exceeded', 'application_error', 'internal_server_error'].includes(result.error.name)) {
-        return finishUnsent(admin, row.id, 'failed', 'Provider error: ' + result.error.name + '. Verify before resending.');
-      }
-    } catch {
-      // Network outcome unknown. Retry only the identical request with the same key.
-    }
-  }
+  const providerId = await sendOnce(resend, payload, key);
   if (!providerId) return finishUnsent(admin, row.id, 'failed', 'Delivery unconfirmed. Verify with provider before resending.');
 
   // A database error is never a reason to issue another email request.
@@ -169,7 +154,47 @@ async function deliver(admin: Admin, resend: Resend, reminder: ClaimedReminder, 
   return 'sent';
 }
 
-export async function sendQueuedRemindersForCompany(companyId: string, deadline = Date.now() + 240_000) {
+async function sendOnce(resend: Resend, payload: { from: string; to: string; subject: string; text: string; html?: string }, key: string) {
+  let providerId: string | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000 * attempt));
+    try {
+      const result = await resend.emails.send(payload, { idempotencyKey: 'compliance/' + key });
+      if (result.data?.id) {
+        providerId = result.data.id;
+        break;
+      }
+      if (result.error && !['rate_limit_exceeded', 'application_error', 'internal_server_error'].includes(result.error.name)) {
+        break;
+      }
+    } catch {
+      // Network outcome unknown. Retry only the identical request with the same key.
+    }
+  }
+  return providerId;
+}
+
+async function sendSummary(admin: Admin, resend: Resend, companyId: string, timezone: string, includeWeekly: boolean) {
+  const { data, error } = await admin.rpc('reserve_workspace_summary', { target_company_id: companyId, include_weekly: includeWeekly });
+  if (error) throw new Error(error.message);
+  if (!data?.length) return null;
+  const { batch_id, destination, entries } = data[0];
+  if (!destination || data.length !== 1 || !Array.isArray(entries) || !entries.length) {
+    throw new Error('Inconsistent summary reservation');
+  }
+  const { subject, body } = buildSummary(entries as Parameters<typeof buildSummary>[0], workspaceToday(timezone), env.appBaseUrl);
+  const providerId = await sendOnce(resend, { from: senderEmail, to: destination, subject, text: body }, 'summary/' + batch_id);
+  // Never copy a multi-record digest into individual record logs.
+  const updated = await admin.from('reminder_send_log').update({
+    subject, body: 'Included in workspace summary', status: providerId ? 'sent' : 'failed',
+    provider_message_id: providerId ?? null, sent_at: providerId ? new Date().toISOString() : null,
+    failure_reason: providerId ? null : 'Summary delivery uncertain. Verify with provider before resending.'
+  }).eq('company_id', companyId).eq('summary_id', batch_id).is('sent_at', null).select('id');
+  if (updated.error || !updated.data?.length) throw new Error('Could not record summary outcome');
+  return { accepted: Boolean(providerId), count: updated.data.length };
+}
+
+export async function sendQueuedRemindersForCompany(companyId: string, deadline = Date.now() + 240_000, includeWeekly = false) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error('Missing RESEND_API_KEY.');
   const admin = createAdminClient();
@@ -178,6 +203,14 @@ export async function sendQueuedRemindersForCompany(companyId: string, deadline 
   const timezone = company.data.timezone || 'America/Los_Angeles';
   const resend = new Resend(apiKey);
   const totals = { claimedCount: 0, sentCount: 0, failedCount: 0, skippedCount: 0, incomplete: false };
+  while (Date.now() < deadline) {
+    const summary = await sendSummary(admin, resend, companyId, timezone, includeWeekly);
+    includeWeekly = false;
+    if (!summary) break;
+    totals.claimedCount += summary.count;
+    if (summary.accepted) totals.sentCount++;
+    else totals.failedCount++;
+  }
   while (Date.now() < deadline) {
     const { data, error } = await admin.rpc('claim_due_reminders', {
       target_company_id: companyId, claim_limit: batchSize

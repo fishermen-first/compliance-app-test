@@ -34,6 +34,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      workspace_reminder_settings: {
+        Row: { company_id: string; on_start: boolean; lead_days: number[]; daily_summary: boolean; weekly_overdue: boolean }
+        Insert: { company_id: string; on_start?: boolean; lead_days?: number[]; daily_summary?: boolean; weekly_overdue?: boolean }
+        Update: { company_id?: string; on_start?: boolean; lead_days?: number[]; daily_summary?: boolean; weekly_overdue?: boolean }
+        Relationships: [{ foreignKeyName: "workspace_reminder_settings_company_id_fkey"; columns: ["company_id"]; isOneToOne: true; referencedRelation: "companies"; referencedColumns: ["id"] }]
+      }
       login_link_requests: {
         Row: { email_digest: string; requested_at: string }
         Insert: { email_digest: string; requested_at?: string }
@@ -1073,6 +1079,7 @@ export type Database = {
       }
       compliance_item_reminder_rules: {
         Row: {
+          workspace_default: boolean
           active: boolean
           audience: string
           company_id: string
@@ -1086,6 +1093,7 @@ export type Database = {
           trigger_type: string
         }
         Insert: {
+          workspace_default?: boolean
           active?: boolean
           audience?: string
           company_id: string
@@ -1099,6 +1107,7 @@ export type Database = {
           trigger_type: string
         }
         Update: {
+          workspace_default?: boolean
           active?: boolean
           audience?: string
           company_id?: string
@@ -1194,6 +1203,7 @@ export type Database = {
       }
       compliance_items: {
         Row: {
+          completion_proof_url: string | null
           snoozed_until: string | null
           snooze_reason: string | null
           archived_at: string | null
@@ -1251,6 +1261,7 @@ export type Database = {
           vessel_id: string | null
         }
         Insert: {
+          completion_proof_url?: string | null
           snoozed_until?: string | null
           snooze_reason?: string | null
           archived_at?: string | null
@@ -1308,6 +1319,7 @@ export type Database = {
           vessel_id?: string | null
         }
         Update: {
+          completion_proof_url?: string | null
           snoozed_until?: string | null
           snooze_reason?: string | null
           archived_at?: string | null
@@ -1646,6 +1658,7 @@ export type Database = {
       }
       reminder_send_log: {
         Row: {
+          summary_id: string | null
           body: string
           claimed_at: string | null
           company_id: string
@@ -1663,6 +1676,7 @@ export type Database = {
           subject: string
         }
         Insert: {
+          summary_id?: string | null
           body: string
           claimed_at?: string | null
           company_id: string
@@ -1680,6 +1694,7 @@ export type Database = {
           subject: string
         }
         Update: {
+          summary_id?: string | null
           body?: string
           claimed_at?: string | null
           company_id?: string
@@ -2008,6 +2023,14 @@ export type Database = {
       set_compliance_item_queue_state: {
         Args: { target_item_id: string; queue_action: string; return_on?: string | null; reason?: string | null }
         Returns: undefined
+      }
+      reserve_workspace_summary: {
+        Args: { target_company_id: string; include_weekly?: boolean }
+        Returns: { batch_id: string; destination: string; entries: Json }[]
+      }
+      complete_with_proof: {
+        Args: { target_item_id: string; completion_date: string; final_notes: string | null; should_create_next: boolean; next_start_working_on: string | null; next_expiration_date: string | null; next_record_mode: string; proof_url: string | null }
+        Returns: string | null
       }
       complete_compliance_item_v2: {
         Args: {

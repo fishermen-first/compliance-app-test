@@ -1,3 +1,5 @@
+import { QueueUpdate } from '@/components/queue-update';
+import { Fragment } from 'react';
 import { AssignmentNotice } from '@/components/assignment-notice';
 import { AddTask } from '@/components/add-task';
 import { SaveForm } from '@/components/save-form';
@@ -76,10 +78,13 @@ export function CombinedDashboard({
   timeZone,
   missingAssignments = false,
   manageableItemIds = [],
+  reminderDates = {},
   fullQueue = false,
   queueView = 'active',
   query = '',
   statusFilter = '',
+  vessel = '',
+  size = '',
   page = 1
 }: {
   currentUserId: string;
@@ -92,17 +97,20 @@ export function CombinedDashboard({
   timeZone: string;
   missingAssignments?: boolean;
   manageableItemIds?: string[];
+  reminderDates?: Record<string, string | null>;
   fullQueue?: boolean;
   queueView?: string;
   query?: string;
   statusFilter?: string;
+  vessel?: string;
+  size?: string;
   page?: number;
 }) {
   const today = workspaceToday(timeZone);
   const status = normalizeComplianceStatus(statusFilter);
   const canManage = new Set(manageableItemIds);
   function workHref(updates: Partial<WorkFilters> & { page?: string } = {}) {
-    return workFilterHref({ owner: showEveryone ? 'all' : 'mine', view: queueView, q: query, status }, updates);
+    return workFilterHref({ owner: showEveryone ? 'all' : 'mine', view: queueView, q: query, status, vessel, size }, updates);
   }
   const { openTasks, complianceWork, deadlines, total, deferredCardCount, additionalWorkCount } = summarizeAttention(complianceItems, tasks, today);
   const scope = showEveryone ? 'all' : 'mine';
@@ -118,14 +126,19 @@ export function CombinedDashboard({
   const dueReminders = openTasks.filter((task) => task.assigned_to === currentUserId && taskReminderIsDue(task));
   const membersById = new Map(members.map((member) => [member.user_id, member]));
   const attentionItems = [
-    ...(queueView === 'active' && !status ? openTasks : []).filter((task) => matchesSearch(query, [task.title, task.details])).map((task) => ({ kind: 'task' as const, task })),
-    ...complianceItems.filter((item) => matchesWorkView(item, queueView, status, today)).filter((item) => matchesSearch(query, [item.item_name, itemVessel(item), item.item_number])).map((item) => ({ kind: 'compliance' as const, item }))
+    ...(queueView === 'active' && !status && !vessel ? openTasks : []).filter((task) => matchesSearch(query, [task.title, task.details])).map((task) => ({ kind: 'task' as const, task })),
+    ...complianceItems.filter(item => (!vessel || itemVessel(item) === vessel) && matchesWorkView(item, queueView, status, today)).filter((item) => matchesSearch(query, [item.item_name, itemVessel(item), item.item_number])).map((item) => ({ kind: 'compliance' as const, item }))
   ].sort(compareDeadlines);
-  const pageSize = 20;
+  const vessels = Array.from(new Set(complianceItems.map(itemVessel))).sort();
+  const pageSize = size === '50' ? 50 : size === '25' ? 25 : 20;
   const pageCount = Math.max(1, Math.ceil(attentionItems.length / pageSize));
-  const currentPage = Math.min(page, pageCount);
+  const currentPage = Number.isSafeInteger(page) ? Math.max(1, Math.min(page, pageCount)) : 1;
   const attention = fullQueue ? attentionItems.slice((currentPage - 1) * pageSize, currentPage * pageSize) : attentionItems.slice(0, 5);
 
+  function group(entry: QueueEntry) {
+    const days = daysUntil(entry.kind === 'task' ? entry.task.due_date : entry.item.expiration_date, today);
+    return days === null ? 'No deadline' : days < 0 ? 'Overdue' : days === 0 ? 'Today' : days <= 7 ? 'Next 7 days' : days <= 30 ? '8–30 days' : 'Later';
+  }
   const upcoming = [
     ...openTasks.flatMap((task) => {
       const days = daysUntil(task.due_date, today);
@@ -185,16 +198,23 @@ export function CombinedDashboard({
           <input name="owner" type="hidden" value={showEveryone ? 'all' : 'mine'} />
           <input type="hidden" name="view" value={queueView} />
           <label>Search work<input key={query} name="q" defaultValue={query} placeholder={queueView === 'active' ? 'Search tasks and records' : 'Search records'} /></label>
-          <details className="owner-fold" open={Boolean(status)}>
-            <summary>Filters{status ? ' (1)' : ''}</summary>
+          <details className="owner-fold" open={Boolean(status || vessel)}>
+            <summary>Filters{status || vessel ? ' · Active' : ''}</summary>
             <label className="work-status-filter">Compliance status<select key={status} name="status" defaultValue={status}>
               <option value="">All statuses (including tasks)</option>
               {complianceStatusFilterOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
             </select></label>
-            <small>Choosing a compliance status hides tasks.</small>
+            <label>Vessel<select name="vessel" key={vessel} defaultValue={vessel}>
+              <option value="">All vessels and company work</option>
+              {vessels.map(name => <option key={name} value={name}>{name}</option>)}
+            </select></label>
+            <small>Vessel and status filters show compliance records only.</small>
           </details>
+          <label className="rows-choice">Rows<select name="size" defaultValue={String(pageSize)} key={pageSize}>
+            {[20,25,50].map(n => <option key={n}>{n}</option>)}
+          </select></label>
           <button type="submit">Apply</button>
-          {query || status ? <Link href={workHref({ q: '', status: '' })}>Clear filters</Link> : null}
+          {query || status || vessel ? <Link href={workHref({ q: '', status: '', vessel: '' })}>Clear filters</Link> : null}
         </form>
         <nav className="work-scope" aria-label="Queue view">{queueTabs.map(([value, label]) => {
           const count = personal ? complianceItems.filter(item => matchesWorkView(item, value, '', today)).length + (value === 'active' ? openTasks.length : 0) : null;
@@ -209,8 +229,10 @@ export function CombinedDashboard({
           {!fullQueue ? <Link href={workHref()}>View queue <ChevronRight aria-hidden="true" /></Link> : null}
         </div>
         {!fullQueue && complianceItems.some((item) => itemIsSnoozed(item, today)) ? <nav className="work-scope workflow-dashboard-links" aria-label="Deferred work"><Link href={workHref({ view: 'snoozed' })}>Snoozed ({complianceItems.filter((item) => itemIsSnoozed(item, today)).length})</Link></nav> : null}
-        <div className="cdash-work-list">
-          {attention.length ? attention.map((entry) => entry.kind === 'task' ? (
+        <div className={fullQueue ? 'cdash-work-list compact-work' : 'cdash-work-list'}>
+          {attention.length ? attention.map((entry, index) => <Fragment key={entry.kind === 'task' ? 'task-' + entry.task.id : 'record-' + entry.item.id}>
+            {fullQueue && queueView === 'active' && (index === 0 || group(entry) !== group(attention[index-1])) && <h3 className="deadline-heading">{group(entry)}</h3>}
+            {entry.kind === 'task' ? (
             <article className="cdash-work-row" key={`task-${entry.task.id}`}>
               <SaveForm action={setWorkspaceTaskCompletion}>
                 <input type="hidden" name="taskId" value={entry.task.id} /><input type="hidden" name="complete" value="true" />
@@ -223,13 +245,14 @@ export function CombinedDashboard({
           ) : (
             <article className="cdash-work-row" key={`compliance-${entry.item.id}`}>
               <span className={`cdash-status-dot ${itemIsOverdue(entry.item, today) ? 'overdue' : ''}`}><ClipboardCheck aria-hidden="true" /></span>
-              <div><span className="cdash-type compliance">{personal ? itemVessel(entry.item) : 'Compliance'}</span><h3><RecordLink href={`/items/${entry.item.id}`}>{entry.item.item_name}</RecordLink></h3><p>{expirationMeta(entry.item, today)}{!personal && <> · {itemVessel(entry.item)} · {entry.item.owner_current ? ownerNames[entry.item.owner_current] ?? entry.item.owner_current : 'Unassigned'}</>}</p>{itemIsSnoozed(entry.item, today) ? <small className="workflow-row-note">Snoozed until {entry.item.snoozed_until} · {entry.item.snooze_reason || 'No reason added'}</small> : entry.item.archived_at ? <small className="workflow-row-note">{entry.item.archive_reason}</small> : null}</div>
+              <div>{personal || !fullQueue ? <span className="cdash-type compliance">{personal ? itemVessel(entry.item) : 'Compliance'}</span> : null}<h3><RecordLink href={`/items/${entry.item.id}`}>{entry.item.item_name}</RecordLink></h3><p>{expirationMeta(entry.item, today)}{!personal && <> · {itemVessel(entry.item)} · {entry.item.owner_current ? ownerNames[entry.item.owner_current] ?? entry.item.owner_current : 'Unassigned'}</>}</p>{itemIsSnoozed(entry.item, today) ? <small className="workflow-row-note">Snoozed until {entry.item.snoozed_until} · {entry.item.snooze_reason || 'No reason added'}</small> : entry.item.archived_at ? <small className="workflow-row-note">{entry.item.archive_reason}</small> : null}</div>
               <div className="workflow-row-actions"><span className="cdash-state">{entry.item.archived_at ? 'Archived' : workflowLabel(displayState(entry.item, today))}</span>
-                {fullQueue && canManage.has(entry.item.id) ? <ItemQueueControls secondaryArchive={personal} returnTo={fullQueue ? workHref({ page: String(currentPage) }) : showEveryone ? '/?owner=all' : '/?owner=mine'} itemId={entry.item.id} itemName={entry.item.item_name} archivedAt={entry.item.archived_at} snoozedUntil={entry.item.snoozed_until} snoozeReason={entry.item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(entry.item.status)} today={today} /> : null}
+                {fullQueue && canManage.has(entry.item.id) && !entry.item.archived_at && !['complete','discontinued'].includes(entry.item.status) && <QueueUpdate reminderDate={reminderDates[entry.item.id]} item={entry.item} today={today} />}
+                {fullQueue && canManage.has(entry.item.id) ? <ItemQueueControls secondaryArchive returnTo={fullQueue ? workHref({ page: String(currentPage) }) : showEveryone ? '/?owner=all' : '/?owner=mine'} itemId={entry.item.id} itemName={entry.item.item_name} archivedAt={entry.item.archived_at} snoozedUntil={entry.item.snoozed_until} snoozeReason={entry.item.snooze_reason} isOpenItem={!['complete', 'discontinued'].includes(entry.item.status)} today={today} /> : null}
               </div>
               <RecordLink id={`open-${entry.item.id}`} className="cdash-row-link" href={`/items/${entry.item.id}`} aria-label={`Open compliance record ${entry.item.item_name}`}><ChevronRight aria-hidden="true" /></RecordLink>
             </article>
-          )) : <div className="cdash-empty"><Check aria-hidden="true" /><strong>{fullQueue ? 'No work in this view' : missingAssignments ? 'No open tasks' : 'You’re all caught up'}</strong><p>{fullQueue ? 'Try another view or search.' : missingAssignments ? 'Use Add task to create a personal to-do.' : 'No tasks or compliance records need attention.'}</p></div>}
+          )}</Fragment>) : <div className="cdash-empty"><Check aria-hidden="true" /><strong>{fullQueue ? 'No work in this view' : missingAssignments ? 'No open tasks' : 'You’re all caught up'}</strong><p>{fullQueue ? 'Try another view or search.' : missingAssignments ? 'Use Add task to create a personal to-do.' : 'No tasks or compliance records need attention.'}</p></div>}
         </div>
       </section>
 
